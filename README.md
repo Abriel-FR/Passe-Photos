@@ -4,13 +4,22 @@ Application Windows qui copie en quelques clics les photos et vidéos d'une cart
 
 ## Utilisation
 
-1. Insérer la carte SD ou la clé USB.
+1. Brancher la carte photo ou la clé USB : elle est détectée toute seule. S'il y en a plusieurs, choisir laquelle copier.
 2. Taper un nom de dossier, par exemple « Vacances été 2025 ».
-3. Cliquer sur « Lancer le transfert ».
+3. Cliquer sur « Copier les photos ».
 
-Le support est détecté automatiquement au lancement du transfert. Les photos sont copiées dans un nouveau dossier, à l'intérieur du dossier de destination. Celui-ci est `Images\Passe-Photos` par défaut. Le bouton « Modifier » permet d'en choisir un autre, qui est ensuite mémorisé.
+Le nom de la carte ou de la clé utilisée reste affiché à gauche. Les photos sont copiées dans un nouveau dossier, dans `Images\Passe-Photos` par défaut. Le bouton « Changer » permet de choisir un autre endroit, qui est ensuite mémorisé.
 
-À la fin, trois boutons permettent de voir les photos, de les supprimer du support (après confirmation) ou d'annuler le transfert.
+À la fin, on peut voir les photos, les effacer de la carte (après confirmation) ou annuler la copie.
+
+## Journal
+
+Tout est noté dans `%LOCALAPPDATA%\Passe-Photos\journal`, sur l'ordinateur seulement :
+
+- `journal-AAAA-MM.txt` : chaque étape, chaque fichier copié et chaque erreur, un fichier par mois ;
+- `transferts.csv` : une ligne par copie, effacement ou annulation, à ouvrir dans Excel.
+
+Pour ouvrir ce dossier : « Voir le détail » puis « Ouvrir le dossier du journal », ou Ctrl+J à tout moment.
 
 ## Lancer depuis le code
 
@@ -32,9 +41,8 @@ Pour fabriquer le .exe sur son PC, lancer `compiler.bat` : il est créé dans le
 
 ## Limites connues
 
-- Si plusieurs supports sont branchés, le premier est utilisé.
 - Les disques durs externes ne sont pas détectés.
 
 Les corrections prévues sont dans la [feuille de route](docs/FEUILLE-DE-ROUTE.md).
 
-Icônes des boutons : [Icons8](https://icons8.com).
+Police : [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), sous licence OFL (`ressources/polices/OFL.txt`).

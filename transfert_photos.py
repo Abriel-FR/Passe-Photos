@@ -2,46 +2,54 @@
 """
 Passe-Photos - Application de transfert de photos depuis support amovible
 Cible : Windows 10/11 64 bits — Utilisateurs âgés / malvoyants
-Design : Liquid Glass Dark
+Maquette : https://www.figma.com/design/jNvKFjl5UAW6kzpkPo0uIt
 """
 
 import customtkinter as ctk
 import tkinter as tk
-from tkinter import messagebox, filedialog
+from tkinter import filedialog
+import gc
 import threading
+import queue
+import csv
+import logging
+import platform
+import time
 import shutil
+import sys
 import os
 import json
 import string
 from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
+
+from PIL import Image, ImageDraw
 
 # ──────────────────────────────────────────────
-# Palette Liquid Glass
+# Palette (reprise de la maquette Figma)
 # ──────────────────────────────────────────────
 
-C_BG         = "#0d1020"
-C_SURFACE    = "#161929"
-C_GLASS      = "#1a1f35"
-C_GLASS2     = "#0d1020"
-C_BORDER     = "#2a3050"
-C_ACCENT     = "#4f8ef7"
-C_ACCENT_H   = "#3a76e0"
-C_GREEN      = "#2dd4a0"
-C_GREEN_BG   = "#0f2e24"
-C_GREEN_BD   = "#1e5040"
-C_RED        = "#f25c5c"
-C_RED_BG     = "#2e0f0f"
-C_RED_BD     = "#501e1e"
-C_GREY       = "#252a40"
-C_GREY_H     = "#2e3450"
-C_TEXT       = "#e8eaf6"
-C_SUBTEXT    = "#6b7494"
-C_LABEL      = "#c8cce8"
+C_FOND        = "#1b1733"
+C_PANNEAU     = "#2a2549"
+C_CALME       = "#3a3463"
+C_CALME_H     = "#4a4380"
+C_CONTOUR     = "#9a93c4"
+C_TEXTE       = "#ffffff"
+C_SECOND      = "#d3cfea"
+C_ACTION      = "#ffc928"
+C_ACTION_H    = "#ffd75e"
+C_REUSSI      = "#a5e34a"
+C_EFFACER     = "#ff9c92"
+C_EFFACER_H   = "#43263f"
+
+POLICE        = "Atkinson Hyperlegible"
+LARGEUR       = 900
+HAUTEUR       = 620
+LARGEUR_TEXTE = 510
 
 APP_TITLE    = "Passe-Photos"
-APP_VERSION  = "v0.6"
-APP_ICON     = "📸"
+APP_VERSION  = "v0.7"
 CONFIG_FILE  = "config.json"
 DEFAULT_DEST = os.path.join(os.path.expanduser("~"), "Pictures", APP_TITLE)
 
@@ -68,26 +76,24 @@ PHOTO_VIDEO_EXTENSIONS = {
 }
 
 # ──────────────────────────────────────────────
-# Utilitaire icônes PNG
+# Fichiers embarqués (icône, polices)
 # ──────────────────────────────────────────────
 
-def load_png_icon(filename: str, size: int = 24):
-    """Charge une icône PNG depuis le dossier de l'exécutable ou du script."""
-    import sys
-    try:
-        from PIL import Image
-        if getattr(sys, "frozen", False):
-            base = sys._MEIPASS
-        else:
-            base = os.path.dirname(os.path.abspath(__file__))
-        path = os.path.join(base, filename)
+def resource_path(*parts: str) -> str:
+    """Chemin d'un fichier fourni avec l'application (.exe ou script)."""
+    if getattr(sys, "frozen", False):
+        base = sys._MEIPASS
+    else:
+        base = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base, *parts)
+
+
+def load_fonts():
+    """Rend la police disponible sans l'installer. Sinon Windows en choisit une autre."""
+    for name in ("AtkinsonHyperlegible-Regular.ttf", "AtkinsonHyperlegible-Bold.ttf"):
+        path = resource_path("ressources", "polices", name)
         if os.path.exists(path):
-            img = Image.open(path).convert("RGBA")
-            img = img.resize((size, size), Image.LANCZOS)
-            return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
-    except Exception:
-        pass
-    return None
+            ctk.FontManager.load_font(path)
 
 
 # ──────────────────────────────────────────────
@@ -126,6 +132,46 @@ def save_config(cfg: dict):
         print(f"Erreur sauvegarde config : {e}")
 
 # ──────────────────────────────────────────────
+# Journal : reste sur l'ordinateur, rien n'est envoyé
+# ──────────────────────────────────────────────
+
+def get_log_dir() -> Path:
+    path = get_config_path().parent / "journal"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+def open_log() -> logging.Logger:
+    """Un fichier texte par mois, avec toutes les étapes et les erreurs."""
+    logger = logging.getLogger("passe-photos")
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+    try:
+        name = f"journal-{datetime.now():%Y-%m}.txt"
+        handler = logging.FileHandler(get_log_dir() / name, encoding="utf-8")
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s  %(levelname)-7s  %(message)s", "%d/%m/%Y %H:%M:%S"))
+    except OSError:
+        handler = logging.NullHandler()     # l'appli marche même sans journal
+    logger.handlers = [handler]
+
+    def on_thread_error(args):
+        logger.error("Erreur imprévue",
+                     exc_info=(args.exc_type, args.exc_value, args.exc_traceback))
+    threading.excepthook = on_thread_error
+    return logger
+
+def add_transfer_row(row: list):
+    """Une ligne par opération dans transferts.csv (format d'Excel en français)."""
+    path = get_log_dir() / "transferts.csv"
+    new = not path.exists()
+    with open(path, "a", newline="", encoding="utf-8-sig" if new else "utf-8") as f:
+        writer = csv.writer(f, delimiter=";")
+        if new:
+            writer.writerow(["Date", "Résultat", "Source", "Numéro de série", "Dossier",
+                             "Fichiers", "Réussis", "Erreurs", "Durée (s)"])
+        writer.writerow(row)
+
+# ──────────────────────────────────────────────
 # Détection volumes amovibles
 # ──────────────────────────────────────────────
 
@@ -133,6 +179,8 @@ def find_removable_drives():
     removable = []
     try:
         import ctypes
+        # Pas de fenêtre d'erreur Windows quand un lecteur de cartes est vide
+        ctypes.windll.kernel32.SetErrorMode(1)
         bitmask = ctypes.windll.kernel32.GetLogicalDrives()
         for letter in string.ascii_uppercase:
             if bitmask & 1:
@@ -143,6 +191,61 @@ def find_removable_drives():
     except Exception as e:
         print(f"Erreur détection : {e}")
     return removable
+
+class Support(NamedTuple):
+    """Une carte ou une clé branchée. Le numéro de série distingue deux cartes."""
+    path: str           # lettre du lecteur, avec sa barre oblique
+    name: str           # nom donné au volume, souvent vide
+    serial: str
+    size: int           # octets
+    is_photo_card: bool
+
+    def label(self, size: bool = False) -> str:
+        """Pour l'écran : « Carte photo CANON (E:) »."""
+        parts = ["Carte photo" if self.is_photo_card else "Clé ou carte"]
+        if self.name:
+            parts.append(self.name if len(self.name) <= 14 else self.name[:13] + "…")
+        if size and self.size:
+            parts.append(human_size(self.size))
+        return " ".join(parts) + f" ({self.letter()})"
+
+    def found(self) -> str:
+        return "Carte trouvée" if self.is_photo_card else "Clé ou carte trouvée"
+
+    def letter(self) -> str:
+        return self.path.rstrip("\\")
+
+    def trace(self) -> str:
+        """Pour le journal, avec de quoi reconnaître la carte plus tard."""
+        return f"{self.label(size=True)}, numéro de série {self.serial or 'inconnu'}"
+
+
+def human_size(size: int) -> str:
+    go = size / 1e9
+    return f"{go:.0f} Go" if go >= 1 else f"{size / 1e6:.0f} Mo"
+
+
+def read_support(path: str):
+    """Décrit un support, ou None pour un lecteur de cartes vide."""
+    try:
+        entries = os.listdir(path)
+        size = shutil.disk_usage(path).total
+    except OSError:
+        return None
+    name = serial = ""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(261)
+        number = ctypes.c_uint32()
+        if ctypes.windll.kernel32.GetVolumeInformationW(
+                path, buf, len(buf), ctypes.byref(number), None, None, None, 0):
+            name = buf.value
+            serial = f"{number.value >> 16:04X}-{number.value & 0xFFFF:04X}"
+    except Exception:
+        pass
+    # Les appareils photo rangent leurs images dans un dossier DCIM
+    return Support(path, name, serial, size, "DCIM" in (e.upper() for e in entries))
+
 
 def list_media_files(source_path: str):
     files = []
@@ -223,20 +326,54 @@ def verify_copy(src: str, dst: str) -> bool:
 
 
 # ──────────────────────────────────────────────
+# Textes
+# ──────────────────────────────────────────────
+
+VIDEO_EXTENSIONS = {
+    ".mp4", ".mov", ".avi", ".mts", ".m2ts", ".mkv", ".3gp", ".wmv",
+    ".mpg", ".mpeg", ".m4v",
+}
+
+def media_word(files) -> str:
+    """« photos », « vidéos » ou « photos et vidéos », accordé au nombre."""
+    videos = sum(Path(f).suffix.lower() in VIDEO_EXTENSIONS for f in files)
+    if videos and videos < len(files):
+        return "photos et vidéos"
+    word = "vidéo" if videos else "photo"
+    return word if len(files) == 1 else word + "s"
+
+
+# ──────────────────────────────────────────────
 # Application principale
 # ──────────────────────────────────────────────
 
 class TransfertApp(ctk.CTk):
+    """
+    Une seule fenêtre, un écran à la fois :
+    attente → recherche → (choix) → trouvee → copie → termine → confirmation.
+    Les fils secondaires ne touchent jamais à l'interface : ils passent par _ui().
+    """
+
+    # Écrans que le branchement ou le retrait d'une carte peut remplacer
+    ECRANS_AUTO = {"attente", "recherche", "choix", "trouvee", "vide"}
+    # Écrans d'après copie : on y reste tant que la carte copiée est branchée
+    ECRANS_FIN  = {"termine", "confirmation", "efface"}
 
     def __init__(self):
+        # Python peut libérer d'anciennes polices Tkinter depuis un fil secondaire,
+        # ce qui bloque l'appli. Le ménage se fait donc dans _open_screen seulement.
+        gc.disable()
+
+        self._log_file = open_log()
+        load_fonts()
         super().__init__()
 
         ctk.set_appearance_mode("dark")
-        ctk.set_default_color_theme("blue")
 
-        self.configure(fg_color=C_BG)
+        self.configure(fg_color=C_FOND)
         self.title(APP_TITLE)
-        self.geometry("560x760")
+        self._fit_to_screen()
+        self.geometry(f"{LARGEUR}x{HAUTEUR}")
         self.resizable(False, False)
 
         # Borderless
@@ -266,19 +403,37 @@ class TransfertApp(ctk.CTk):
         # Coins ronds via DWM Windows (DWMWA_WINDOW_CORNER_PREFERENCE)
         self.after(50, self._apply_round_corners)
 
+        self.protocol("WM_DELETE_WINDOW", self._quit_app)
+
         # Drag
         self._drag_x = 0
         self._drag_y = 0
 
         self.cfg = load_config()
         save_config(self.cfg)
-        # Liste de tuples (src_original, dest_copié) pour permettre le rollback
+
+        # Liste de tuples (src_original, dest_copié) pour permettre l'annulation
         self.transferred_files: list[tuple[str, str]] = []
         self.dest_folder = None
-        self.transfer_running = False
+        self.log_lines: list[tuple[str, str]] = []
         self._cancel_flag = threading.Event()   # set() pour demander l'arrêt
 
+        self._screen = ""
+        self._busy = False            # copie, effacement ou annulation en cours
+        self._quit_when_done = False
+        self._closed = False
+        self._folder_name = ""
+        self._source = None           # support choisi
+        self._files: list[str] = []   # photos trouvées sur ce support
+        self._drives = None           # supports branchés, None = pas encore su
+        self._shown_drives = None     # supports pris en compte par l'écran
+        self._scan_id = 0
+        self._result = {}             # bilan de la dernière copie
+        self._progress = None
+        self._queue = queue.Queue()
+
         self._build_ui()
+        self._show_waiting()
 
         # Centrer
         self.update_idletasks()
@@ -286,25 +441,36 @@ class TransfertApp(ctk.CTk):
         h = self.winfo_height()
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
-        self.geometry(f"{w}x{h}+{(sw-w)//2}+{(sh-h)//2}")
+        self.wm_geometry(f"+{(sw-w)//2}+{max(0, (sh-h)//2)}")
+
+        self.bind("<Control-j>", lambda e: self._open_log_folder())
+        self._log(f"Ouverture de {APP_TITLE} {APP_VERSION} ({platform.platform()})")
+
+        self.after(50, self._pump)
+        threading.Thread(target=self._watch_drives, daemon=True).start()
 
     # ────────────────────────────────────────────
-    # Ghost window — icône taskbar
+    # Fenêtre
     # ────────────────────────────────────────────
+
+    def _fit_to_screen(self):
+        """Réduit l'ensemble si l'écran est trop petit pour la fenêtre."""
+        scale = self._get_window_scaling()
+        ratio = min(
+            1.0,
+            self.winfo_screenheight() * 0.92 / (HAUTEUR * scale),
+            self.winfo_screenwidth() * 0.98 / (LARGEUR * scale),
+        )
+        if ratio < 1.0:
+            ctk.set_widget_scaling(ratio)
+            ctk.set_window_scaling(ratio)
 
     def _apply_ghost_icon(self):
         """Applique l'icône .ico à la ghost window pour l'afficher dans la taskbar."""
-        import sys
-        if getattr(sys, "frozen", False):
-            base = sys._MEIPASS
-        else:
-            base = os.path.dirname(os.path.abspath(__file__))
-        ico_path = os.path.join(base, "icone.ico")
-        if os.path.exists(ico_path):
-            try:
-                self._ghost.iconbitmap(ico_path)
-            except Exception:
-                pass
+        try:
+            self._ghost.iconbitmap(resource_path("icone.ico"))
+        except Exception:
+            pass
         # Rendre visible dans la taskbar (sans afficher la fenêtre à l'écran)
         self._ghost.deiconify()
         self._ghost.update_idletasks()
@@ -334,374 +500,28 @@ class TransfertApp(ctk.CTk):
 
     def _load_icon(self):
         """Charge l'icône de l'application."""
-        import sys
-        if getattr(sys, "frozen", False):
-            base = sys._MEIPASS
-        else:
-            base = os.path.dirname(os.path.abspath(__file__))
-        ico_path = os.path.join(base, "icone.ico")
-        if os.path.exists(ico_path):
-            try:
-                self.iconbitmap(ico_path)
-            except Exception:
-                pass
-
-    def _load_titlebar_icon(self, size=32):
-        """Charge l'icône PNG comme image CTk pour la titlebar."""
-        import sys
         try:
-            from PIL import Image
-            if getattr(sys, "frozen", False):
-                base = sys._MEIPASS
-            else:
-                base = os.path.dirname(os.path.abspath(__file__))
-            for fname in ("icone.png", "icone.ico"):
-                path = os.path.join(base, fname)
-                if os.path.exists(path):
-                    img = Image.open(path).convert("RGBA")
-                    img = img.resize((size, size), Image.LANCZOS)
-                    return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
+            self.iconbitmap(resource_path("icone.ico"))
         except Exception:
             pass
-        return None
-
-    # ────────────────────────────────────────────
-    # Construction UI
-    # ────────────────────────────────────────────
-
-    def _build_ui(self):
-        self.grid_columnconfigure(0, weight=1)
-
-        # ── Barre de titre draggable ─────────────
-        self.titlebar = ctk.CTkFrame(
-            self,
-            fg_color=C_GLASS,
-            corner_radius=0,
-            height=70
-        )
-        self.titlebar.grid(row=0, column=0, sticky="ew")
-        self.titlebar.grid_columnconfigure(1, weight=1)
-        self.titlebar.grid_propagate(False)
-
-        self.titlebar.bind("<ButtonPress-1>", self._on_drag_start)
-        self.titlebar.bind("<B1-Motion>",     self._on_drag_move)
-
-        # Icône depuis fichier image
-        self._titlebar_icon = self._load_titlebar_icon(36)
-        self.lbl_icon = ctk.CTkLabel(
-            self.titlebar,
-            text="",
-            image=self._titlebar_icon if self._titlebar_icon else None,
-            width=40
-        )
-        self.lbl_icon.grid(row=0, column=0, padx=(18, 6), pady=16)
-        self.lbl_icon.bind("<ButtonPress-1>", self._on_drag_start)
-        self.lbl_icon.bind("<B1-Motion>",     self._on_drag_move)
-
-        self.lbl_title = ctk.CTkLabel(
-            self.titlebar,
-            text=APP_TITLE,
-            font=ctk.CTkFont(size=28, weight="bold"),
-            text_color=C_TEXT
-        )
-        self.lbl_title.grid(row=0, column=1, pady=16, sticky="w")
-        self.lbl_title.bind("<ButtonPress-1>", self._on_drag_start)
-        self.lbl_title.bind("<B1-Motion>",     self._on_drag_move)
-
-        self.btn_close = ctk.CTkButton(
-            self.titlebar,
-            text="✕",
-            width=32, height=32,
-            font=ctk.CTkFont(size=15),
-            fg_color=C_GREY,
-            hover_color="#6a2020",
-            text_color=C_SUBTEXT,
-            corner_radius=99,
-            command=self._quit_app
-        )
-        self.btn_close.grid(row=0, column=2, padx=(0, 18))
-
-        # Séparateur
-        sep = ctk.CTkFrame(self, fg_color=C_BORDER, height=1, corner_radius=0)
-        sep.grid(row=1, column=0, sticky="ew")
-
-        # ── Corps ────────────────────────────────
-        self.body = ctk.CTkFrame(self, fg_color="transparent", corner_radius=0)
-        self.body.grid(row=2, column=0, sticky="nsew")
-        self.body.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)
-
-        pad = {"padx": 22, "sticky": "ew"}
-        row = 0
-
-        # ── Destination ──────────────────────────
-        row = self._section_label(self.body, "DOSSIER DE DESTINATION", row, top=20)
-
-        card_dest = self._glass_card(self.body, row)
-        card_dest.grid_columnconfigure(0, weight=1)
-        row += 1
-
-        self.lbl_dest = ctk.CTkLabel(
-            card_dest,
-            text=self._short_path(self.cfg["destination"]),
-            font=ctk.CTkFont(size=15),
-            text_color=C_SUBTEXT,
-            anchor="w",
-            wraplength=330
-        )
-        self.lbl_dest.grid(row=0, column=0, pady=(14, 14), padx=16, sticky="ew")
-
-        self.btn_options = ctk.CTkButton(
-            card_dest,
-            text="⚙  Modifier",
-            font=ctk.CTkFont(size=14, weight="bold"),
-            height=34, width=110,
-            fg_color="#162040",
-            hover_color="#1e2e55",
-            text_color=C_ACCENT,
-            corner_radius=99,
-            command=self._open_options
-        )
-        self.btn_options.grid(row=0, column=1, padx=(0, 14))
-
-        # ── Nom du dossier ───────────────────────
-        row = self._section_label(self.body, "NOM DU DOSSIER À CRÉER", row, top=18)
-
-        self.entry_folder = ctk.CTkEntry(
-            self.body,
-            placeholder_text="Ex : Vacances été 2025",
-            font=ctk.CTkFont(size=22),
-            height=62,
-            fg_color=C_GLASS,
-            border_color=C_BORDER,
-            border_width=1,
-            text_color=C_TEXT,
-            placeholder_text_color=C_SUBTEXT,
-            corner_radius=14
-        )
-        self.entry_folder.grid(row=row, column=0, pady=(0, 0), **pad)
-        row += 1
-
-        # ── Bouton principal ─────────────────────
-        self.btn_start = ctk.CTkButton(
-            self.body,
-            text="Lancer le transfert",
-            font=ctk.CTkFont(size=22, weight="bold"),
-            height=68,
-            fg_color=C_ACCENT,
-            hover_color=C_ACCENT_H,
-            text_color="#ffffff",
-            corner_radius=16,
-            command=self._start_transfer
-        )
-        self.btn_start.grid(row=row, column=0, pady=(18, 0), **pad)
-        row += 1
-
-        # ── Bouton annuler pendant transfert ────
-        self.btn_cancel_run = ctk.CTkButton(
-            self.body,
-            text="⏹  Annuler",
-            font=ctk.CTkFont(size=22, weight="bold"),
-            height=68,
-            fg_color="#3a2010",
-            hover_color="#4e2e18",
-            text_color="#f5a623",
-            corner_radius=16,
-            border_width=1,
-            border_color="#6a4020",
-            command=self._request_cancel
-        )
-        # Masqué par défaut, affiché pendant le transfert
-        self.btn_cancel_run.grid(row=row - 1, column=0, pady=(18, 0), **pad)
-        self.btn_cancel_run.grid_remove()
-
-        # ── Progression ──────────────────────────
-        row = self._section_label(self.body, "PROGRESSION", row, top=18)
-
-        card_prog = self._glass_card(self.body, row)
-        card_prog.grid_columnconfigure(0, weight=1)
-        row += 1
-
-        prog_top = ctk.CTkFrame(card_prog, fg_color="transparent")
-        prog_top.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 8))
-        prog_top.grid_columnconfigure(0, weight=1)
-
-        self.lbl_progress_state = ctk.CTkLabel(
-            prog_top, text="En attente...",
-            font=ctk.CTkFont(size=15), text_color=C_SUBTEXT, anchor="w"
-        )
-        self.lbl_progress_state.grid(row=0, column=0, sticky="w")
-
-        self.lbl_progress_count = ctk.CTkLabel(
-            prog_top, text="",
-            font=ctk.CTkFont(size=15, weight="bold"), text_color=C_TEXT, anchor="e"
-        )
-        self.lbl_progress_count.grid(row=0, column=1, sticky="e")
-
-        self.progress_bar = ctk.CTkProgressBar(
-            card_prog, height=6, corner_radius=99,
-            fg_color=C_GLASS2, progress_color=C_ACCENT
-        )
-        self.progress_bar.set(0)
-        self.progress_bar.grid(row=1, column=0, sticky="ew", padx=16, pady=(0, 16))
-
-        # ── Boutons post-transfert (3 colonnes) ─
-        self.frame_post = ctk.CTkFrame(self.body, fg_color="transparent")
-        self.frame_post.grid(row=row, column=0, pady=(12, 0), **pad)
-        self.frame_post.grid_columnconfigure((0, 1, 2), weight=1)
-        row += 1
-
-        _icon_open     = load_png_icon("icons8-opened-folder-50.png", size=26)
-        _icon_delete   = load_png_icon("icons8-delete-50.png",        size=26)
-        _icon_rollback = load_png_icon("icons8-restart-50.png",       size=26)
-
-        self.btn_open = ctk.CTkButton(
-            self.frame_post,
-            text="  Voir",
-            image=_icon_open,
-            compound="left",
-            font=ctk.CTkFont(size=15, weight="bold"),
-            height=58,
-            fg_color="#1a4a35",
-            hover_color="#235e44",
-            text_color=C_GREEN,
-            corner_radius=14,
-            border_width=1,
-            border_color=C_GREEN_BD,
-            command=self._open_dest_folder
-        )
-        self.btn_open.grid(row=0, column=0, padx=(0, 5), sticky="ew")
-
-        self.btn_delete = ctk.CTkButton(
-            self.frame_post,
-            text="  Supprimer",
-            image=_icon_delete,
-            compound="left",
-            font=ctk.CTkFont(size=15, weight="bold"),
-            height=58,
-            fg_color="#4a1a1a",
-            hover_color="#5e2323",
-            text_color=C_RED,
-            corner_radius=14,
-            border_width=1,
-            border_color=C_RED_BD,
-            command=self._confirm_delete
-        )
-        self.btn_delete.grid(row=0, column=1, padx=(5, 5), sticky="ew")
-
-        self.btn_rollback = ctk.CTkButton(
-            self.frame_post,
-            text="  Annuler",
-            image=_icon_rollback,
-            compound="left",
-            font=ctk.CTkFont(size=15, weight="bold"),
-            height=58,
-            fg_color="#3a2010",
-            hover_color="#4e2e18",
-            text_color="#f5a623",
-            corner_radius=14,
-            border_width=1,
-            border_color="#6a4020",
-            command=self._confirm_rollback
-        )
-        self.btn_rollback.grid(row=0, column=2, padx=(5, 0), sticky="ew")
-
-        self._hide_post_buttons()
-
-        # ── Journal (masqué jusqu'au premier transfert) ──
-        self.log_section_label = ctk.CTkLabel(
-            self.body,
-            text="JOURNAL D'ACTIVITÉ",
-            font=ctk.CTkFont(size=13, weight="bold"),
-            text_color=C_LABEL, anchor="w"
-        )
-
-        self.log_box = ctk.CTkTextbox(
-            self.body,
-            font=ctk.CTkFont(size=13, family="Consolas"),
-            height=140,
-            state="disabled",
-            wrap="word",
-            fg_color=C_GLASS2,
-            text_color=C_TEXT,
-            corner_radius=14,
-            border_width=1,
-            border_color=C_BORDER
-        )
-
-        self.log_box._textbox.tag_config("OK",    foreground="#2dd4a0")
-        self.log_box._textbox.tag_config("ERROR", foreground="#f25c5c")
-        self.log_box._textbox.tag_config("WARN",  foreground="#f5a623")
-        self.log_box._textbox.tag_config("INFO",  foreground="#4a5480")
-
-        self._log_visible = False
-        self._log_row = row
-        row += 2
-
-        # ── Fermer footer ────────────────────────
-        self.lbl_fermer = ctk.CTkLabel(
-            self.body,
-            text="Fermer l'application",
-            font=ctk.CTkFont(size=13),
-            text_color=C_SUBTEXT,
-            cursor="hand2"
-        )
-        self.lbl_fermer.grid(row=row, column=0, pady=(16, 22))
-        self.lbl_fermer.bind("<Button-1>", lambda e: self._quit_app())
-        row += 1
-
-    # ────────────────────────────────────────────
-    # Helpers UI
-    # ────────────────────────────────────────────
-
-    def _section_label(self, parent, text, row, top=18):
-        ctk.CTkLabel(
-            parent, text=text,
-            font=ctk.CTkFont(size=13, weight="bold"),
-            text_color=C_LABEL, anchor="w"
-        ).grid(row=row, column=0, pady=(top, 6), padx=22, sticky="w")
-        return row + 1
-
-    def _glass_card(self, parent, row):
-        card = ctk.CTkFrame(
-            parent, fg_color=C_GLASS,
-            corner_radius=16, border_width=1, border_color=C_BORDER
-        )
-        card.grid(row=row, column=0, pady=(0, 0), padx=22, sticky="ew")
-        return card
-
-    def _short_path(self, path: str, maxlen: int = 46) -> str:
-        return path if len(path) <= maxlen else "..." + path[-(maxlen-3):]
-
-    def _show_log(self):
-        """Affiche le journal la première fois qu'on lance un transfert."""
-        if not self._log_visible:
-            self.log_section_label.grid(
-                row=self._log_row, column=0,
-                pady=(18, 6), padx=22, sticky="w"
-            )
-            self.log_box.grid(
-                row=self._log_row + 1, column=0,
-                pady=(0, 0), padx=22, sticky="ew"
-            )
-            self._log_visible = True
-
-    # ────────────────────────────────────────────
-    # Drag
-    # ────────────────────────────────────────────
 
     def _on_drag_start(self, event):
         self._drag_x = event.x_root - self.winfo_x()
         self._drag_y = event.y_root - self.winfo_y()
 
     def _on_drag_move(self, event):
-        self.geometry(f"+{event.x_root - self._drag_x}+{event.y_root - self._drag_y}")
-
-    # ────────────────────────────────────────────
-    # Quitter proprement
-    # ────────────────────────────────────────────
+        # wm_geometry : position en pixels réels, sans la mise à l'échelle de CTk
+        self.wm_geometry(f"+{event.x_root - self._drag_x}+{event.y_root - self._drag_y}")
 
     def _quit_app(self):
+        """Ferme l'application, après le fichier en cours si une copie tourne."""
+        if self._busy:
+            self._quit_when_done = True
+            self._cancel_flag.set()
+            self.btn_close.configure(state="disabled", text="Fermeture…")
+            return
+        self._closed = True
+        self._log("Fermeture.")
         try:
             self._ghost.destroy()
         except Exception:
@@ -709,106 +529,401 @@ class TransfertApp(ctk.CTk):
         self.destroy()
 
     # ────────────────────────────────────────────
-    # Logs
+    # Échanges avec les fils secondaires
     # ────────────────────────────────────────────
 
-    def _log(self, message: str, level: str = "INFO"):
-        self._show_log()
+    def _ui(self, func, *args):
+        """À appeler depuis un fil secondaire : exécute func sur le fil principal."""
+        self._queue.put((func, args))
+
+    def _pump(self):
+        while True:
+            try:
+                func, args = self._queue.get_nowait()
+            except queue.Empty:
+                break
+            func(*args)
+            if self._closed:
+                return
+        if self._progress and self._screen == "copie":
+            done, total = self._progress
+            self._progress = None
+            self._set_ring(done / total, C_ACTION)
+            self.lbl_state.configure(text=f"{done} sur {total}")
+        self.after(50, self._pump)
+
+    def _work(self, target, *args):
+        """Lance un travail qui ne doit pas être coupé par la fermeture."""
+        self._busy = True
+        threading.Thread(target=target, args=args, daemon=True).start()
+
+    def _work_done(self, next_screen):
+        self._busy = False
+        if self._quit_when_done:
+            self._quit_app()
+        else:
+            next_screen()
+
+    def _log(self, message: str, level: str = "INFO", screen: str = ""):
+        """Écrit dans le journal sur disque. screen : version courte pour l'écran."""
+        self._log_file.log(getattr(logging, {"WARN": "WARNING"}.get(level, level)), message)
         timestamp = datetime.now().strftime("%H:%M:%S")
-        line = f"[{timestamp}] [{level}]  {message}\n"
-        self.log_box.configure(state="normal")
-        self.log_box._textbox.insert("end", line, level)
-        self.log_box.configure(state="disabled")
-        self.log_box._textbox.see("end")
+        self.log_lines.append((f"{timestamp}  {screen or message}", level))
+
+    def report_callback_exception(self, exc, val, tb):
+        """Erreur imprévue dans l'interface : Tkinter appelle cette méthode."""
+        self._log_file.error("Erreur imprévue", exc_info=(exc, val, tb))
+
+    def _open_log_folder(self):
+        """Ouvre l'Explorateur Windows sur le dossier du journal."""
+        try:
+            os.startfile(get_log_dir())
+        except Exception as e:
+            self._log(f"Dossier du journal non ouvert : {e}", "ERROR")
 
     # ────────────────────────────────────────────
-    # Options
+    # Construction UI
     # ────────────────────────────────────────────
 
-    def _open_options(self):
-        dialog = OptionsDialog(self, self.cfg["destination"])
-        self.wait_window(dialog)
-        if dialog.result:
-            self.cfg["destination"] = dialog.result
+    def _font(self, size: int, bold: bool = False, underline: bool = False):
+        return ctk.CTkFont(family=POLICE, size=size,
+                           weight="bold" if bold else "normal", underline=underline)
+
+    def _build_ui(self):
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+
+        try:
+            self._icon_image = Image.open(resource_path("icone.png")).convert("RGBA")
+        except Exception:
+            self._icon_image = None
+
+        # ── Barre de titre, sert aussi à déplacer la fenêtre ──
+        bar = ctk.CTkFrame(self, fg_color=C_FOND, corner_radius=0, height=68)
+        bar.grid(row=0, column=0, sticky="ew")
+        bar.grid_columnconfigure(1, weight=1)
+        bar.grid_rowconfigure(0, weight=1)
+        bar.grid_propagate(False)
+
+        small = None
+        if self._icon_image:
+            small = ctk.CTkImage(self._icon_image, size=(40, 40))
+        lbl_icon = ctk.CTkLabel(bar, text="", image=small, width=40)
+        lbl_icon.grid(row=0, column=0, padx=(20, 14))
+        lbl_title = ctk.CTkLabel(bar, text=APP_TITLE, font=self._font(26, True),
+                                 text_color=C_TEXTE, anchor="w")
+        lbl_title.grid(row=0, column=1, sticky="ew")
+        for widget in (bar, lbl_icon, lbl_title):
+            widget.bind("<ButtonPress-1>", self._on_drag_start)
+            widget.bind("<B1-Motion>",     self._on_drag_move)
+
+        self.btn_close = self._button(bar, "Fermer", self._quit_app, "calme",
+                                      height=48, width=124)
+        self.btn_close.grid(row=0, column=2, padx=(0, 12))
+
+        body = ctk.CTkFrame(self, fg_color=C_FOND, corner_radius=0)
+        body.grid(row=1, column=0, sticky="nsew")
+        body.grid_columnconfigure(1, weight=1)
+        body.grid_rowconfigure(0, weight=1)
+
+        # ── Côté objectif : l'icône, son anneau et l'état ──
+        left = ctk.CTkFrame(body, fg_color=C_PANNEAU, corner_radius=0, width=300)
+        left.grid(row=0, column=0, sticky="ns")
+        left.grid_propagate(False)
+        left.grid_columnconfigure(0, weight=1)
+        left.grid_rowconfigure((0, 5), weight=1)
+
+        self.lbl_ring = ctk.CTkLabel(left, text="")
+        self.lbl_ring.grid(row=1, column=0)
+        self.lbl_state = ctk.CTkLabel(left, text="", font=self._font(26, True),
+                                      wraplength=270)
+        self.lbl_state.grid(row=2, column=0, pady=(20, 0))
+        self.btn_detail = ctk.CTkButton(
+            left, text="Voir le détail", font=self._font(23, underline=True),
+            fg_color="transparent", hover_color=C_CALME, text_color=C_SECOND,
+            height=44, command=self._show_detail
+        )
+        self.lbl_source = ctk.CTkLabel(left, text="", font=self._font(23),
+                                       text_color=C_TEXTE, wraplength=270)
+        self.lbl_source.grid(row=3, column=0, pady=(8, 0))
+        self.btn_detail.grid(row=4, column=0, pady=(12, 0))
+
+        # ── Côté action : contenu de l'écran courant ──
+        right = ctk.CTkFrame(body, fg_color=C_FOND, corner_radius=0)
+        right.grid(row=0, column=1, sticky="nsew")
+        right.grid_columnconfigure(0, weight=1)
+        right.grid_rowconfigure(0, weight=1)
+        self.content = ctk.CTkFrame(right, fg_color=C_FOND, corner_radius=0)
+        self.content.grid(row=0, column=0, sticky="ew", padx=44)
+
+    def _set_ring(self, value: float, color: str):
+        """Dessine l'icône et son anneau. Pillow lisse les bords, pas Tkinter."""
+        size, big = 472, 944
+        img = Image.new("RGBA", (big, big), C_PANNEAU)
+        draw = ImageDraw.Draw(img)
+        box = (2, 2, big - 3, big - 3)
+        draw.arc(box, 0, 360, fill=C_CALME, width=62)
+        if value > 0:
+            draw.arc(box, -90, -90 + 360 * min(value, 1), fill=color, width=62)
+        img = img.resize((size, size), Image.LANCZOS)
+        if self._icon_image:
+            icon = self._icon_image.resize((272, 272), Image.LANCZOS)
+            img.paste(icon, (100, 100), icon)
+        self._ring_image = ctk.CTkImage(img, size=(236, 236))
+        self.lbl_ring.configure(image=self._ring_image)
+
+    # ────────────────────────────────────────────
+    # Briques d'écran
+    # ────────────────────────────────────────────
+
+    def _open_screen(self, name: str, state: str, ring: float = 0,
+                     color: str = C_ACTION, state_color: str = C_TEXTE,
+                     detail: bool = False):
+        self._screen = name
+        for child in self.content.winfo_children():
+            child.destroy()
+        gc.collect()
+        self._set_ring(ring, color)
+        self.lbl_state.configure(text=state, text_color=state_color)
+        if self._source:
+            self.lbl_source.configure(text=self._source.label())
+            self.lbl_source.grid()
+        else:
+            self.lbl_source.grid_remove()
+        if detail:
+            self.btn_detail.grid()
+        else:
+            self.btn_detail.grid_remove()
+
+    def _title(self, text: str):
+        ctk.CTkLabel(self.content, text=text, font=self._font(38, True),
+                     text_color=C_TEXTE, justify="left", anchor="w",
+                     wraplength=LARGEUR_TEXTE).pack(fill="x")
+
+    def _text(self, text: str, color: str = C_SECOND, top: int = 14):
+        label = ctk.CTkLabel(self.content, text=text, font=self._font(23),
+                             text_color=color, justify="left", anchor="w",
+                             wraplength=LARGEUR_TEXTE)
+        label.pack(fill="x", pady=(top, 0))
+        return label
+
+    def _button(self, parent, text, command, kind="principal", **kwargs):
+        styles = {
+            "principal": dict(fg_color=C_ACTION, hover_color=C_ACTION_H, text_color=C_FOND,
+                              text_color_disabled=C_FOND, font=self._font(28, True), height=84),
+            "calme":     dict(fg_color=C_CALME, hover_color=C_CALME_H, text_color=C_TEXTE,
+                              text_color_disabled=C_SECOND, font=self._font(23, True), height=66,
+                              border_width=2, border_color=C_CONTOUR),
+            "effacer":   dict(fg_color=C_FOND, hover_color=C_EFFACER_H, text_color=C_EFFACER,
+                              text_color_disabled=C_EFFACER, font=self._font(23, True), height=66,
+                              border_width=2, border_color=C_EFFACER),
+        }
+        options = {"corner_radius": 14, **styles[kind], **kwargs}
+        return ctk.CTkButton(parent, text=text, command=command, **options)
+
+    def _add_button(self, text, command, kind="principal", top=22):
+        button = self._button(self.content, text, command, kind)
+        button.pack(fill="x", pady=(top, 0))
+        return button
+
+    # ────────────────────────────────────────────
+    # Détection automatique des supports
+    # ────────────────────────────────────────────
+
+    def _watch_drives(self):
+        """Fil secondaire : regarde en continu ce qui est branché."""
+        while True:
+            supports = (read_support(d) for d in find_removable_drives())
+            drives = tuple(s for s in supports if s)
+            self._ui(self._on_drives, drives)
+            time.sleep(1.5)
+
+    def _on_drives(self, drives):
+        before = self._drives or ()
+        for s in drives:
+            if s not in before:
+                self._log(f"Branché : {s.trace()}", screen=f"Branché : {s.label()}")
+        for s in before:
+            if s not in drives:
+                self._log(f"Retiré : {s.trace()}", screen=f"Retiré : {s.label()}")
+        self._drives = drives
+        if self._screen in self.ECRANS_AUTO:
+            if drives != self._shown_drives:
+                self._start_over()
+        elif self._screen in self.ECRANS_FIN and (
+                self._source not in drives or self._result.get("removed")):
+            if drives:
+                self._start_over()          # une carte vient d'être branchée
+            elif not self._result.get("removed"):
+                self._result["removed"] = True
+                if self._screen != "efface":
+                    self._show_done()       # on ne peut plus effacer la carte
+
+    def _start_over(self):
+        """Repart de ce qui est branché en ce moment."""
+        self._scan_id += 1
+        drives = self._shown_drives = self._drives or ()
+        if not drives:
+            self._show_waiting()
+        elif len(drives) == 1:
+            self._scan(drives[0])
+        else:
+            self._show_choice(drives)
+
+    def _scan(self, drive):
+        self._source = drive
+        self._scan_id += 1
+        self._log(f"Source choisie : {drive.trace()}", screen=f"Source choisie : {drive.label()}")
+        self._open_screen("recherche", "Un instant…", state_color=C_SECOND)
+        self._title("Recherche de vos photos")
+        self._text("Laissez-la branchée.")
+        threading.Thread(target=self._run_scan, args=(drive, self._scan_id), daemon=True).start()
+
+    def _run_scan(self, drive, scan_id):
+        files = list_media_files(drive.path)
+        self._ui(self._scan_done, files, scan_id)
+
+    def _scan_done(self, files, scan_id):
+        if scan_id != self._scan_id:
+            return      # la carte a changé entre-temps
+        self._files = files
+        self._log(f"{len(files)} photo(s) et vidéo(s) trouvée(s).")
+        if files:
+            self._show_found()
+        else:
+            self._show_empty()
+
+    # ────────────────────────────────────────────
+    # Écrans d'avant copie
+    # ────────────────────────────────────────────
+
+    def _show_waiting(self):
+        self._source = None
+        self._open_screen("attente", "Aucune carte", state_color=C_SECOND)
+        self._title("Branchez votre carte photo ou votre clé USB")
+        self._text("Vos photos seront trouvées toutes seules. "
+                   "Vous n’avez rien d’autre à faire.", top=22)
+
+    def _show_choice(self, drives):
+        self._source = None
+        self._open_screen("choix", f"{len(drives)} branchées", 1)
+        self._title("Laquelle copier ?")
+        for i, drive in enumerate(drives[:4]):
+            self._add_button(drive.label(size=True), lambda d=drive: self._scan(d),
+                             "calme", top=22 if i == 0 else 14)
+
+    def _show_empty(self):
+        self._open_screen("vide", "Rien à copier", state_color=C_SECOND)
+        self._title("Aucune photo trouvée ici")
+        self._text("Branchez une autre carte photo ou une autre clé USB.")
+
+    def _show_found(self):
+        self._open_screen("trouvee", self._source.found(), 1)
+        n = len(self._files)
+        word = media_word(self._files)
+        self._title(f"{n} {word} trouvée{'s' if n > 1 else ''}")
+
+        self.lbl_name = self._text("Donnez un nom au dossier", C_TEXTE, top=20)
+        self.entry_folder = ctk.CTkEntry(
+            self.content, font=self._font(28), height=76, corner_radius=10,
+            fg_color="#ffffff", text_color=C_FOND,
+            border_color=C_ACTION, border_width=4
+        )
+        self.entry_folder.insert(0, self._folder_name)
+        self.entry_folder.pack(fill="x", pady=(8, 0))
+        self.entry_folder.bind("<Key>", lambda e: self._clear_name_error(), add="+")
+        self.entry_folder.bind("<Return>", lambda e: self._start_transfer())
+        self.after(100, self._focus_entry)
+
+        self._add_button("Copier les photos", self._start_transfer)
+
+        row = ctk.CTkFrame(self.content, fg_color=C_FOND, corner_radius=0)
+        row.pack(fill="x", pady=(22, 0))
+        row.grid_columnconfigure(0, weight=1)
+        self.lbl_dest = ctk.CTkLabel(
+            row, text=self._dest_text(), font=self._font(23), text_color=C_SECOND,
+            justify="left", anchor="w", wraplength=345
+        )
+        self.lbl_dest.grid(row=0, column=0, sticky="ew")
+        self._button(row, "Changer", self._change_destination, "calme",
+                     width=148, height=60).grid(row=0, column=1, padx=(16, 0))
+
+    def _clear_name_error(self):
+        self.lbl_name.configure(text="Donnez un nom au dossier", text_color=C_TEXTE)
+        self.entry_folder.configure(border_color=C_ACTION)
+
+    def _focus_entry(self):
+        if self._screen == "trouvee" and self.entry_folder.winfo_exists():
+            self.entry_folder.focus()
+
+    def _dest_text(self) -> str:
+        """Deux derniers dossiers du chemin : « Images, Passe-Photos »."""
+        path = Path(self.cfg["destination"])
+        names = ["Images" if n == "Pictures" else n for n in path.parts[-2:]]
+        text = ", ".join(n.rstrip("\\/") for n in names if n.strip("\\/"))
+        return "Rangées dans\n" + (text if len(text) <= 28 else "…" + text[-27:])
+
+    def _change_destination(self):
+        current = self.cfg["destination"]
+        folder = filedialog.askdirectory(
+            parent=self, title="Où ranger les photos ?",
+            initialdir=current if os.path.isdir(current) else os.path.expanduser("~")
+        )
+        if folder:
+            self.cfg["destination"] = os.path.normpath(folder)
             save_config(self.cfg)
-            self.lbl_dest.configure(text=self._short_path(self.cfg["destination"]))
-            self._log(f"Destination : {self.cfg['destination']}", "INFO")
+            self._log(f"Destination : {self.cfg['destination']}")
+            if self._screen == "trouvee":
+                self.lbl_dest.configure(text=self._dest_text())
 
     # ────────────────────────────────────────────
-    # Transfert
+    # Copie
     # ────────────────────────────────────────────
 
     def _start_transfer(self):
-        if self.transfer_running:
+        if self._busy or self._screen != "trouvee":
             return
-        folder_name = self.entry_folder.get().strip()
-
-        valid, err_msg = sanitize_folder_name(folder_name)
+        self._folder_name = self.entry_folder.get().strip()
+        valid, err_msg = sanitize_folder_name(self._folder_name)
         if not valid:
-            self._log(f"Nom de dossier invalide : {err_msg}", "WARN")
-            messagebox.showwarning("Nom invalide", f"{err_msg}\n\nVeuillez corriger le nom du dossier.")
+            self.lbl_name.configure(text=err_msg, text_color=C_EFFACER)
+            self.entry_folder.configure(border_color=C_EFFACER)
+            self.entry_folder.focus()
             return
 
-        self._hide_post_buttons()
-        self.transferred_files = []   # liste de tuples (src, dst)
+        self.transferred_files = []
         self.dest_folder = None
+        self._result = {}
         self._cancel_flag.clear()
-        threading.Thread(target=self._run_transfer, args=(folder_name,), daemon=True).start()
+
+        self._open_screen("copie", f"0 sur {len(self._files)}")
+        self._title("Copie des photos en cours")
+        self._text("Laissez-la branchée jusqu’à la fin.", top=20)
+        self.btn_stop = self._add_button("Arrêter la copie", self._request_cancel, "calme")
+        self._work(self._run_transfer, self._source, self._files, self._folder_name)
 
     def _request_cancel(self):
         """Demande l'interruption propre du transfert en cours."""
         self._cancel_flag.set()
-        self._log("Annulation demandée — arrêt après le fichier en cours...", "WARN")
-        self.btn_cancel_run.configure(state="disabled")
+        self._log("Arrêt demandé, après le fichier en cours.", "WARN")
+        self.btn_stop.configure(state="disabled", text="Arrêt en cours…")
 
-    def _run_transfer(self, folder_name: str):
-        self.transfer_running = True
-        self.after(0, self._set_ui_running, True)
-
+    def _run_transfer(self, source, files, folder_name: str):
+        """Fil secondaire : copie les fichiers un par un."""
+        start = datetime.now()
+        errors = []
+        cancelled = False
+        problem = None
         try:
-            self._log("Recherche du support amovible...", "INFO")
-            drives = find_removable_drives()
-
-            if not drives:
-                self._log("Aucun support amovible détecté !", "ERROR")
-                messagebox.showerror(
-                    "Support introuvable",
-                    "Aucune carte SD ou clé USB n'a été détectée.\n\n"
-                    "Vérifiez que le support est bien inséré et réessayez."
-                )
-                return
-
-            source = drives[0]
-            self._log(f"Support détecté : {source}", "INFO")
-
-            if len(drives) > 1:
-                self._log(f"{len(drives)} supports détectés — utilisation de {source}", "WARN")
-
-            self._log("Analyse des fichiers...", "INFO")
-            files = list_media_files(source)
-            total = len(files)
-
-            if total == 0:
-                self._log("Aucun fichier photo/vidéo trouvé.", "WARN")
-                messagebox.showwarning(
-                    "Aucun fichier",
-                    "Aucune photo ou vidéo n'a été trouvée sur le support amovible."
-                )
-                return
-
-            self._log(f"{total} fichier(s) trouvé(s).", "INFO")
-
             dest = os.path.join(self.cfg["destination"], folder_name)
-            self._log(f"Dossier destination : {dest}", "INFO")
+            self._log(f"Copie de {len(files)} fichier(s) depuis {source.trace()} vers {dest}",
+                      screen=f"Copie de {len(files)} fichier(s) depuis {source.label()}")
             os.makedirs(dest, exist_ok=True)
+            self.dest_folder = dest
 
-            errors = []
-            cancelled = False
             for i, src_file in enumerate(files, start=1):
-
-                # ── Vérification annulation ──────
                 if self._cancel_flag.is_set():
-                    self._log(f"Transfert interrompu à {i-1}/{total}.", "WARN")
+                    self._log(f"Copie arrêtée à {i-1} sur {len(files)}.", "WARN")
                     cancelled = True
                     break
 
@@ -816,334 +931,230 @@ class TransfertApp(ctk.CTk):
                 dest_file = free_dest_path(dest, fname)
                 try:
                     shutil.copy2(src_file, dest_file)
-                    if verify_copy(src_file, dest_file):
-                        # Stockage tuple (src, dst) pour rollback possible
-                        self.transferred_files.append((src_file, dest_file))
-                        self._log(f"Copié : {fname}", "INFO")
-                    else:
-                        errors.append(src_file)
-                        self._log(f"Copie corrompue : {fname} — fichier ignoré pour suppression", "WARN")
-                        try:
-                            os.remove(dest_file)
-                        except Exception:
-                            pass
+                    if not verify_copy(src_file, dest_file):
+                        raise OSError("la copie est incomplète")
+                    self.transferred_files.append((src_file, dest_file))
+                    self._log(f"Copié : {src_file} -> {dest_file} ({os.path.getsize(dest_file)} octets)",
+                              screen=f"Copié : {fname}")
                 except Exception as e:
                     errors.append(src_file)
-                    self._log(f"Erreur : {fname} — {e}", "ERROR")
+                    self._log(f"Non copié : {src_file} ({type(e).__name__} : {e})", "ERROR",
+                              screen=f"Non copié : {fname} ({e})")
+                    # Ne pas laisser une photo abîmée dans le dossier
+                    try:
+                        os.remove(dest_file)
+                    except OSError:
+                        pass
 
-                self.after(0, self._update_progress, i / total, i, total)
-
-            ok  = len(self.transferred_files)
-            err = len(errors)
-
-            if cancelled:
-                if ok > 0:
-                    self._log(
-                        f"Annulé. {ok} fichier(s) déjà copié(s) — "
-                        "utilisez '↩ Annuler' pour les remettre sur le support.",
-                        "WARN"
-                    )
-                else:
-                    self._log("Annulé. Aucun fichier copié.", "WARN")
-            elif err == 0:
-                self._log(f"Terminé ! {ok} fichier(s) copié(s) avec succès.", "OK")
-            else:
-                self._log(f"Terminé avec {err} erreur(s). {ok} copié(s).", "WARN")
-
-            if ok > 0:
-                self.dest_folder = dest
-                self.after(0, self._show_post_buttons)
-
+                self._progress = (i, len(files))
         except Exception as e:
-            self._log(f"Erreur inattendue : {e}", "ERROR")
+            self._log(f"Erreur : {e}", "ERROR")
+            problem = "Le dossier n’a pas pu être créé"
 
-        finally:
-            self.transfer_running = False
-            self.after(0, self._set_ui_running, False)
-
-    def _update_progress(self, value, current, total):
-        self.progress_bar.set(value)
-        self.lbl_progress_state.configure(text="Transfert en cours...")
-        self.lbl_progress_count.configure(text=f"{current} / {total}")
-
-    def _set_ui_running(self, running: bool):
-        state = "disabled" if running else "normal"
-        self.btn_options.configure(state=state)
-        self.entry_folder.configure(state=state)
-        if running:
-            # Masquer "Lancer", afficher "Annuler"
-            self.btn_start.grid_remove()
-            self.btn_cancel_run.configure(state="normal")
-            self.btn_cancel_run.grid()
-            self.lbl_progress_state.configure(text="Transfert en cours...")
+        ok = [src for src, _dst in self.transferred_files]
+        self._result = {"ok": len(ok), "errors": len(errors), "total": len(files),
+                        "cancelled": cancelled, "word": media_word(ok)}
+        outcome = ("arrêté" if cancelled else "échec" if not ok
+                   else "incomplet" if errors else "terminé")
+        self._log(f"Copie : {outcome}. {len(ok)} copié(s), {len(errors)} erreur(s), "
+                  f"{len(files)} au total.", "ERROR" if errors or problem else "INFO")
+        self._trace(start, source, outcome, folder_name, len(files), len(ok), len(errors))
+        if ok:
+            following = self._show_done
         else:
-            # Masquer "Annuler", réafficher "Lancer"
-            self.btn_cancel_run.grid_remove()
-            self.btn_start.configure(state="normal")
-            self.btn_start.grid()
-            self.lbl_progress_state.configure(text="Terminé.")
+            self._remove_empty_folder()
+            if cancelled:
+                following = self._start_over
+            else:
+                problem = problem or "Aucune photo n’a pu être copiée"
+                following = lambda: self._show_error(problem)
+        self._ui(self._work_done, following)
+
+    def _trace(self, start, source, outcome, folder_name, total, ok, errors):
+        """Ajoute une ligne au tableau des transferts, lisible dans Excel."""
+        try:
+            add_transfer_row([
+                start.strftime("%d/%m/%Y %H:%M:%S"), outcome, source.label(), source.serial,
+                os.path.join(self.cfg["destination"], folder_name), total, ok, errors,
+                round((datetime.now() - start).total_seconds()),
+            ])
+        except OSError as e:
+            self._log(f"Tableau des transferts non mis à jour : {e}", "WARN")
+
+    def _remove_empty_folder(self):
+        try:
+            if self.dest_folder:
+                os.rmdir(self.dest_folder)      # échoue s'il reste des fichiers
+        except OSError:
+            pass
+        self.dest_folder = None
 
     # ────────────────────────────────────────────
-    # Post-transfert
+    # Écrans d'après copie
     # ────────────────────────────────────────────
 
-    def _show_post_buttons(self):
-        self.btn_open.grid()
-        self.btn_delete.grid()
-        self.btn_rollback.grid()
+    def _show_error(self, message: str):
+        self._open_screen("erreur", "Problème", 1, C_EFFACER, C_EFFACER, detail=True)
+        self._title(message)
+        self._text("Vérifiez que la carte est bien branchée et que l’ordinateur "
+                   "a assez de place. Vos photos sont toujours sur la carte.")
+        self._add_button("Réessayer", self._start_over)
 
-    def _hide_post_buttons(self):
-        self.btn_open.grid_remove()
-        self.btn_delete.grid_remove()
-        self.btn_rollback.grid_remove()
-        # Réinitialiser l'état pour le prochain transfert
-        self.btn_open.configure(state="normal")
-        self.btn_delete.configure(state="normal")
-        self.btn_rollback.configure(state="normal")
+    def _show_done(self):
+        r = self._result
+        ok, word = r["ok"], r["word"]
+        if r["cancelled"]:
+            self._open_screen("termine", "Copie arrêtée", ok / r["total"], C_ACTION, detail=True)
+            self._title("La copie est arrêtée")
+            info = f"{ok} sur {r['total']} sont dans le dossier « {self._folder_name} »."
+        elif r["errors"]:
+            self._open_screen("termine", "Copie incomplète", ok / r["total"], C_ACTION, detail=True)
+            self._title(f"{ok} sur {r['total']} copiées")
+            info = "Les autres n’ont pas pu être copiées. Gardez bien la carte."
+        else:
+            self._open_screen("termine", "Terminé", 1, C_REUSSI, C_REUSSI, detail=True)
+            if ok == 1:
+                self._title(f"Votre {word}\nest copiée")
+            else:
+                self._title(f"Vos {ok} {word}\nsont copiées")
+            info = f"Dans le dossier « {self._folder_name} »."
+        self._text(info, top=8)
+        self._add_button("Voir les photos", self._open_dest_folder)
+        if not r.get("removed"):
+            self._add_button("Effacer les photos de la carte", self._confirm_delete, "effacer")
+        self._add_button("Annuler la copie", self._confirm_rollback, "calme", top=14)
 
     def _open_dest_folder(self):
         if self.dest_folder and os.path.exists(self.dest_folder):
             os.startfile(self.dest_folder)
         else:
-            self._log("Dossier destination introuvable.", "ERROR")
+            self._log("Le dossier des photos est introuvable.", "ERROR")
+            self._show_detail()
+
+    def _confirm(self, title, text, yes, action):
+        partial = self._partial()
+        self._open_screen("confirmation", "Copie partielle" if partial else "Copie terminée", 1,
+                          C_ACTION if partial else C_REUSSI, C_TEXTE if partial else C_REUSSI)
+        self._title(title)
+        self._text(text)
+        self._add_button("Non, les garder", self._show_done)
+        self._add_button(yes, action, "effacer")
+
+    def _partial(self) -> bool:
+        """Vrai si des photos de la carte n'ont pas été copiées."""
+        return self._result["ok"] < self._result["total"]
 
     def _confirm_delete(self):
         count = len(self.transferred_files)
-        if count == 0:
-            self._log("Aucun fichier à supprimer.", "WARN")
-            return
-        confirmed = messagebox.askyesno(
-            "Confirmer la suppression",
-            f"Voulez-vous supprimer {count} fichier(s) du support amovible ?\n\n"
-            "Cette action est irréversible.\n\n"
-            "Seuls les fichiers correctement transférés seront supprimés.",
-            icon="warning"
+        text = (f"Elles resteront sur l’ordinateur, dans le dossier «\u00a0{self._folder_name}\u00a0». "
+                "Sur la carte, elles seront perdues pour de bon.")
+        if self._partial():
+            title = "Effacer de la carte\nles photos déjà copiées ?"
+            text = f"{count} sur {self._result['total']} seront effacées. Les autres resteront sur la carte."
+        elif count == 1:
+            title = "Effacer cette photo\nde la carte ?"
+        else:
+            title = f"Effacer les {count} {self._result['word']}\nde la carte ?"
+        self._confirm(title, text, "Oui, les effacer de la carte", self._delete_originals)
+
+    def _confirm_rollback(self):
+        self._confirm(
+            "Annuler la copie ?",
+            "Les photos qui viennent d’être copiées seront effacées de l’ordinateur. "
+            "Celles de la carte ne changent pas.",
+            "Oui, annuler la copie", self._rollback
         )
-        if confirmed:
-            self._delete_originals()
+
+    def _show_working(self, title):
+        self._open_screen("travail", "Un instant…", 1, C_CONTOUR, C_SECOND)
+        self._title(title)
 
     def _delete_originals(self):
+        self._show_working("Effacement de la carte")
+        self._work(self._run_delete)
+
+    def _run_delete(self):
+        """Fil secondaire : supprime du support les seuls fichiers bien copiés."""
         deleted, errors = 0, 0
         for src, _dst in self.transferred_files:
             try:
                 os.remove(src)
-                self._log(f"Supprimé : {os.path.basename(src)}", "INFO")
+                self._log(f"Effacé de la source : {src}",
+                          screen=f"Effacé de la carte : {os.path.basename(src)}")
                 deleted += 1
             except Exception as e:
-                self._log(f"Impossible : {os.path.basename(src)} — {e}", "ERROR")
+                self._log(f"Non effacé : {src} ({e})", "ERROR")
                 errors += 1
-        if errors == 0:
-            self._log(f"{deleted} fichier(s) supprimé(s) du support.", "OK")
-        else:
-            self._log(f"{deleted} supprimé(s), {errors} erreur(s).", "WARN")
+        self._trace(datetime.now(), self._source, "source effacée", self._folder_name,
+                    deleted + errors, deleted, errors)
         self.transferred_files = []
-        self.btn_delete.configure(state="disabled")
-        self.btn_rollback.configure(state="disabled")
+        self._ui(self._work_done, lambda: self._show_deleted(deleted, errors))
 
+    def _show_deleted_again(self):
+        self._show_deleted(*self._result["deleted"])
 
-    def _confirm_rollback(self):
-        """Confirmation avant rollback complet du transfert."""
-        count = len(self.transferred_files)
-        if count == 0:
-            self._log("Aucun fichier à remettre en place.", "WARN")
-            return
-        confirmed = messagebox.askyesno(
-            "Annuler le transfert",
-            f"Voulez-vous annuler le transfert de {count} fichier(s) ?\n\n"
-            "Chaque fichier copié sera supprimé de la destination\n"
-            "et le dossier créé sera effacé.\n\n"
-            "Les originaux sur le support ne sont pas modifiés.",
-            icon="warning"
-        )
-        if confirmed:
-            threading.Thread(target=self._rollback_transfer, daemon=True).start()
+    def _show_deleted(self, deleted, errors):
+        self._result["deleted"] = (deleted, errors)
+        if errors:
+            self._open_screen("efface", "Pas tout effacé", 1, C_ACTION, detail=True)
+            self._title("Certaines photos sont restées sur la carte")
+            self._text(f"{deleted} effacées, {errors} restées. "
+                       "Elles sont toutes copiées sur l’ordinateur.")
+        else:
+            self._open_screen("efface", "Terminé", 1, C_REUSSI, C_REUSSI, detail=True)
+            self._title("Les photos copiées sont effacées de la carte" if self._partial()
+                        else "Les photos sont effacées de la carte")
+            self._text(f"Elles sont sur l’ordinateur, dans le dossier « {self._folder_name} ». "
+                       "Vous pouvez retirer la carte.")
+        self._add_button("Voir les photos", self._open_dest_folder)
 
-    def _rollback_transfer(self):
+    def _rollback(self):
+        self._show_working("Annulation de la copie")
+        self._work(self._run_rollback)
+
+    def _run_rollback(self):
         """
-        Supprime tous les fichiers copiés vers la destination
-        et tente de supprimer le dossier créé s'il est vide.
-        Les originaux sur le support amovible sont intacts.
+        Fil secondaire : supprime les fichiers copiés vers l'ordinateur, puis
+        le dossier s'il est vide. Les originaux sur le support sont intacts.
         """
-        self.after(0, lambda: self.btn_rollback.configure(state="disabled"))
-        self.after(0, lambda: self.btn_delete.configure(state="disabled"))
-        self.after(0, lambda: self.btn_open.configure(state="disabled"))
-
-        self._log("Rollback en cours — suppression des fichiers copiés...", "WARN")
-
-        deleted, errors = 0, 0
+        errors = 0
         for _src, dst in self.transferred_files:
             try:
                 if os.path.exists(dst):
                     os.remove(dst)
-                    self._log(f"Supprimé : {os.path.basename(dst)}", "INFO")
-                    deleted += 1
-                else:
-                    self._log(f"Déjà absent : {os.path.basename(dst)}", "INFO")
-                    deleted += 1
+                self._log(f"Copie effacée : {dst}",
+                          screen=f"Copie effacée : {os.path.basename(dst)}")
             except Exception as e:
-                self._log(f"Erreur suppression : {os.path.basename(dst)} — {e}", "ERROR")
                 errors += 1
-
-        # Suppression du dossier créé s'il est vide (ou quasi-vide après rollback)
-        if self.dest_folder and os.path.exists(self.dest_folder):
-            try:
-                remaining = os.listdir(self.dest_folder)
-                if not remaining:
-                    os.rmdir(self.dest_folder)
-                    self._log(f"Dossier supprimé : {self.dest_folder}", "OK")
-                else:
-                    self._log(
-                        f"Dossier conservé ({len(remaining)} fichier(s) restant(s)) : "
-                        f"{self.dest_folder}",
-                        "WARN"
-                    )
-            except Exception as e:
-                self._log(f"Impossible de supprimer le dossier : {e}", "ERROR")
-
-        if errors == 0:
-            self._log(f"Rollback terminé. {deleted} fichier(s) supprimé(s).", "OK")
-        else:
-            self._log(f"Rollback partiel. {deleted} supprimé(s), {errors} erreur(s).", "WARN")
-
-        # Réinitialisation de l'état
+                self._log(f"Copie non effacée : {os.path.basename(dst)} ({e})", "ERROR")
+        self._remove_empty_folder()
+        count = len(self.transferred_files)
+        self._trace(datetime.now(), self._source, "copie annulée", self._folder_name,
+                    count, count - errors, errors)
         self.transferred_files = []
-        self.dest_folder = None
-        self.after(0, self._hide_post_buttons)
-        self.after(0, lambda: self.lbl_progress_state.configure(text="Transfert annulé."))
-        self.after(0, lambda: self.progress_bar.set(0))
-        self.after(0, lambda: self.lbl_progress_count.configure(text=""))
+        self._ui(self._work_done, self._start_over)
 
+    # ────────────────────────────────────────────
+    # Détail (journal)
+    # ────────────────────────────────────────────
 
-# ──────────────────────────────────────────────
-# Fenêtre Options
-# ──────────────────────────────────────────────
+    def _show_detail(self):
+        back = {"termine": self._show_done, "efface": self._show_deleted_again}.get(
+            self._screen, self._start_over)
+        state, color = self.lbl_state.cget("text"), self.lbl_state.cget("text_color")
+        self._open_screen("detail", state, 1, color, color)
+        box = ctk.CTkTextbox(self.content, height=280, font=self._font(20), wrap="word",
+                             fg_color=C_PANNEAU, text_color=C_TEXTE, corner_radius=10)
+        box.tag_config("ERROR", foreground=C_EFFACER)
+        box.tag_config("WARN",  foreground=C_ACTION)
+        for line, level in self.log_lines:
+            box.insert("end", line + "\n", level)
+        box.see("end")
+        box.configure(state="disabled")
+        box.pack(fill="x")
+        self._add_button("Ouvrir le dossier du journal", self._open_log_folder, "calme", top=18)
+        self._add_button("Revenir", back, "calme", top=14)
 
-class OptionsDialog(ctk.CTkToplevel):
-
-    # Palette distincte : indigo/violet pour se différencier de la fenêtre principale
-    C_DLG_BG      = "#12142a"   # fond légèrement plus violet que C_BG
-    C_DLG_SURFACE = "#1c1f3a"   # surface dialog
-    C_DLG_BORDER  = "#353870"   # bordure indigo
-    C_DLG_ACCENT  = "#7c6ff7"   # violet-indigo (≠ bleu de la fenêtre principale)
-    C_DLG_ACCH    = "#6456e0"
-    C_DLG_ENTRY   = "#1a1d36"
-
-    def __init__(self, parent, current_dest: str):
-        super().__init__(parent)
-        self.title(f"📁  Dossier de destination — {APP_TITLE}")
-        self.geometry("560x210")
-        self.resizable(False, False)
-        self.configure(fg_color=self.C_DLG_BG)
-        # Pas d'overrideredirect : on garde la bordure système (dark, discrète)
-        # et on évite le bug de coins faux
-        self.grab_set()
-        self.focus_set()
-
-        self.result = None
-        self.current_dest = current_dest
-
-        # ── Corps ─────────────────────────────────────────────────────────
-        main = ctk.CTkFrame(
-            self, fg_color=self.C_DLG_BG,
-            corner_radius=0
-        )
-        main.pack(fill="both", expand=True, padx=0, pady=0)
-        main.grid_columnconfigure(0, weight=1)
-
-        # ── Bandeau coloré en haut ────────────────────────────────────────
-        header = ctk.CTkFrame(
-            main, fg_color=self.C_DLG_SURFACE,
-            corner_radius=0, height=56,
-            border_width=0
-        )
-        header.grid(row=0, column=0, columnspan=2, sticky="ew")
-        header.grid_columnconfigure(0, weight=1)
-        header.grid_propagate(False)
-
-        # Bande accent verticale à gauche
-        accent_bar = ctk.CTkFrame(
-            header, fg_color=self.C_DLG_ACCENT,
-            width=4, corner_radius=0
-        )
-        accent_bar.place(x=0, y=0, relheight=1)
-
-        ctk.CTkLabel(
-            header,
-            text="  📁   Dossier de destination",
-            font=ctk.CTkFont(size=16, weight="bold"),
-            text_color=C_TEXT,
-            anchor="w"
-        ).grid(row=0, column=0, padx=(18, 0), sticky="w")
-
-        # Séparateur
-        sep = ctk.CTkFrame(main, fg_color=self.C_DLG_BORDER, height=1, corner_radius=0)
-        sep.grid(row=1, column=0, columnspan=2, sticky="ew")
-
-        # ── Champ + bouton parcourir ──────────────────────────────────────
-        self.entry = ctk.CTkEntry(
-            main, font=ctk.CTkFont(size=14), height=48,
-            fg_color=self.C_DLG_ENTRY,
-            border_color=self.C_DLG_BORDER, border_width=1,
-            text_color=C_TEXT, corner_radius=10
-        )
-        self.entry.insert(0, current_dest)
-        self.entry.grid(row=2, column=0, pady=(18, 0), padx=(18, 8), sticky="ew")
-
-        ctk.CTkButton(
-            main, text="📂", width=48, height=48,
-            font=ctk.CTkFont(size=18),
-            fg_color=self.C_DLG_SURFACE,
-            hover_color="#282c50",
-            border_width=1, border_color=self.C_DLG_BORDER,
-            corner_radius=10, command=self._browse
-        ).grid(row=2, column=1, padx=(0, 18), pady=(18, 0))
-
-        # ── Boutons Valider / Annuler ─────────────────────────────────────
-        frame = ctk.CTkFrame(main, fg_color="transparent")
-        frame.grid(row=3, column=0, columnspan=2, pady=(16, 20), padx=18, sticky="ew")
-        frame.grid_columnconfigure((0, 1), weight=1)
-
-        ctk.CTkButton(
-            frame, text="✔  Valider",
-            font=ctk.CTkFont(size=15, weight="bold"), height=46,
-            fg_color=self.C_DLG_ACCENT, hover_color=self.C_DLG_ACCH,
-            text_color="#ffffff", corner_radius=10,
-            command=self._validate
-        ).grid(row=0, column=0, padx=(0, 7), sticky="ew")
-
-        ctk.CTkButton(
-            frame, text="Annuler",
-            font=ctk.CTkFont(size=15), height=46,
-            fg_color=C_GREY, hover_color=C_GREY_H,
-            text_color=C_TEXT, corner_radius=10,
-            command=self.destroy
-        ).grid(row=0, column=1, padx=(7, 0), sticky="ew")
-
-        # Centrer sur la fenêtre parente
-        self.update_idletasks()
-        pw = parent.winfo_x(); ph = parent.winfo_y()
-        pw2 = parent.winfo_width(); ph2 = parent.winfo_height()
-        w = self.winfo_width(); h = self.winfo_height()
-        self.geometry(f"{w}x{h}+{pw + (pw2-w)//2}+{ph + (ph2-h)//2}")
-
-    def _browse(self):
-        folder = filedialog.askdirectory(
-            initialdir=self.current_dest, title="Choisir le dossier de destination"
-        )
-        if folder:
-            self.entry.delete(0, "end")
-            self.entry.insert(0, folder)
-
-    def _validate(self):
-        path = self.entry.get().strip()
-        if path:
-            self.result = path
-        self.destroy()
-
-
-# ──────────────────────────────────────────────
-# Point d'entrée
-# ──────────────────────────────────────────────
 
 if __name__ == "__main__":
     app = TransfertApp()
