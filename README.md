@@ -43,9 +43,21 @@ This is on purpose. An external hard drive often holds backups and thousands of 
 
 ## Known limits
 
-- Windows or your antivirus may show a warning on first launch, because the .exe is not signed.
+- Windows or your antivirus may show a warning on first launch: see [Antivirus warnings](#antivirus-warnings).
 
 Planned fixes are in the [roadmap](docs/FEUILLE-DE-ROUTE.md) (in French).
+
+## Antivirus warnings
+
+Some antivirus engines flag `Passe-Photos.exe`. On 27 December 2026, [VirusTotal](https://www.virustotal.com/gui/file/64aa9e95157a01fc8df456580885aff78fd2f78fc77ccf3dadf742b38cfad9d7) showed 3 detections out of 70 for version 1.0.0: Bkav Pro, DeepInstinct and SecureAge. The result can change over time and from one version to the next.
+
+This is probably a false positive. The .exe is built with PyInstaller, a common tool that is also used by malware authors, and it is not signed. We cannot prove it for each engine, so here is what you can check yourself:
+
+- all the source code is in this repository;
+- the .exe in each release is built by GitHub from that code, and the [build logs](../../actions) are public;
+- you can build it on your own PC, as explained below.
+
+If you are not comfortable with this, do not run the .exe.
 
 ## For developers
 

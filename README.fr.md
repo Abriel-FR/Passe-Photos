@@ -41,9 +41,21 @@ C'est volontaire. Un disque dur externe contient souvent des sauvegardes et des 
 
 ## Limites connues
 
-- Windows ou l'antivirus peut afficher un avertissement au premier lancement, car le .exe n'est pas signé.
+- Windows ou l'antivirus peut afficher un avertissement au premier lancement : voir [Alertes antivirus](#alertes-antivirus).
 
 Les corrections prévues sont dans la [feuille de route](docs/FEUILLE-DE-ROUTE.md).
+
+## Alertes antivirus
+
+Certains antivirus signalent `Passe-Photos.exe`. Le 27 décembre 2026, [VirusTotal](https://www.virustotal.com/gui/file/64aa9e95157a01fc8df456580885aff78fd2f78fc77ccf3dadf742b38cfad9d7) affichait 3 alertes sur 70 pour la version 1.0.0 : Bkav Pro, DeepInstinct et SecureAge. Le résultat peut changer avec le temps et d'une version à l'autre.
+
+Il s'agit probablement de fausses alertes. Le .exe est fabriqué avec PyInstaller, un outil courant que des auteurs de virus utilisent aussi, et il n'est pas signé. Nous ne pouvons pas le prouver pour chaque antivirus, voici donc ce que chacun peut vérifier :
+
+- tout le code source est dans ce dépôt ;
+- le .exe de chaque release est fabriqué par GitHub à partir de ce code, et les [journaux de fabrication](../../actions) sont publics ;
+- on peut le fabriquer sur son propre PC, comme expliqué plus bas.
+
+En cas de doute, mieux vaut ne pas lancer le .exe.
 
 ## Pour les développeurs
 
