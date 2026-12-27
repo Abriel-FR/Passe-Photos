@@ -37,9 +37,12 @@ Everything is recorded in `%LOCALAPPDATA%\Passe-Photos\journal`, on the computer
 
 To open this folder, click "Voir le détail" then "Ouvrir le dossier du journal", or press Ctrl+J at any time.
 
+## Why external hard drives are not detected
+
+This is on purpose. An external hard drive often holds backups and thousands of unsorted images. Since the app offers to erase the photos from the source after copying, a mistake on such a drive could wipe out years of memories. The app therefore only looks for devices that Windows classes as removable, usually camera cards and USB sticks.
+
 ## Known limits
 
-- External hard drives are not detected.
 - Windows or your antivirus may show a warning on first launch, because the .exe is not signed.
 
 Planned fixes are in the [roadmap](docs/FEUILLE-DE-ROUTE.md) (in French).

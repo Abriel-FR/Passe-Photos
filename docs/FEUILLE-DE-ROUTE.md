@@ -11,7 +11,7 @@
 
 - **Interface modifiée depuis un autre thread : corrigé en v1.0.**
 - **Plusieurs supports branchés : corrigé en v1.0.** L'utilisateur choisit, et la source reste affichée.
-- **Disques durs externes.** Seuls les lecteurs « amovibles » (type 2) sont cherchés ; un disque USB est en général vu comme fixe par Windows. À décider : les prendre en charge ou non.
+- **Disques durs externes : non pris en charge, c'est décidé.** Ils contiennent souvent des sauvegardes, et l'appli propose d'effacer la source.
 - **Espace disque.** Non vérifié avant la copie.
 
 ## 3. Lisibilité et simplicité
