@@ -1,68 +1,70 @@
-<p align="center"><img src="docs/images/icone.png" width="96" alt="Icône de Passe-Photos"></p>
+<p align="center"><img src="docs/images/icone.png" width="96" alt="Passe-Photos icon"></p>
 
 <h1 align="center">Passe-Photos</h1>
 
-<p align="center"><b>Français</b> | <a href="README.en.md">English</a></p>
+<p align="center"><b>English</b> | <a href="README.fr.md">Français</a></p>
 
-Application Windows qui copie en quelques clics les photos et vidéos d'une carte photo ou d'une clé USB vers l'ordinateur. Elle est pensée pour des personnes âgées, malvoyantes ou peu à l'aise avec l'informatique : gros textes, couleurs contrastées, une seule étape à la fois.
+A Windows app that copies photos and videos from a camera card or USB stick to the computer in a few clicks. It is made for people who are older, have low vision or are not comfortable with computers: large text, strong contrast, one step at a time.
 
-## Télécharger
+The app itself is in French.
 
-Prendre `Passe-Photos.exe` dans la [dernière version](../../releases/latest), puis double-cliquer dessus. Il n'y a rien à installer. Fonctionne sous Windows 10 et 11 (64 bits).
+## Download
 
-## Utilisation
+Get `Passe-Photos.exe` from the [latest release](../../releases/latest) and double-click it. There is nothing to install. It runs on Windows 10 and 11 (64-bit).
 
-| 1. Brancher la carte ou la clé | 2. Nommer le dossier |
+## How it works
+
+| 1. Plug in the card or USB stick | 2. Name the folder |
 |---|---|
-| <img src="docs/images/choix.png" width="400" alt="Choix entre deux cartes branchées"> | <img src="docs/images/nom-du-dossier.png" width="400" alt="214 photos trouvées, champ pour le nom du dossier"> |
-| Elle est détectée toute seule. S'il y en a plusieurs, on choisit laquelle copier. | Par exemple « Vacances été 2025 », puis « Copier les photos ». |
+| <img src="docs/images/choix.png" width="400" alt="Choosing between two connected cards"> | <img src="docs/images/nom-du-dossier.png" width="400" alt="214 photos found, with a field for the folder name"> |
+| It is detected automatically. If there are several, you choose which one to copy. | For example "Vacances été 2025", then "Copier les photos" (copy the photos). |
 
-| 3. Laisser copier | 4. C'est fini |
+| 3. Let it copy | 4. Done |
 |---|---|
-| <img src="docs/images/copie.png" width="400" alt="Copie en cours, avec un anneau de progression"> | <img src="docs/images/fin.png" width="400" alt="Copie terminée, avec les choix de fin"> |
-| L'anneau se remplit autour de l'icône. On peut arrêter à tout moment. | Voir les photos, en copier d'autres depuis une autre carte, ou fermer. |
+| <img src="docs/images/copie.png" width="400" alt="Copy in progress, with a progress ring"> | <img src="docs/images/fin.png" width="400" alt="Copy finished, with the closing choices"> |
+| The ring fills up around the icon. You can stop at any time. | View the photos, copy more from another card, or close the app. |
 
-- Les photos vont dans `Images\Passe-Photos` par défaut. « Changer » permet de choisir un autre endroit, qui est ensuite mémorisé.
-- Une photo déjà présente n'est jamais écrasée : la nouvelle reçoit un autre nom.
-- « Effacer de la carte » et « Annuler la copie » demandent toujours une confirmation.
+- Photos go to `Pictures\Passe-Photos` by default. "Changer" (change) lets you pick another location, which is then remembered.
+- An existing photo is never overwritten: the new one gets a different name.
+- "Effacer de la carte" (erase from the card) and "Annuler la copie" (undo the copy) always ask for confirmation.
 
-## Journal
+## Log
 
-Tout est noté dans `%LOCALAPPDATA%\Passe-Photos\journal`, sur l'ordinateur seulement :
+Everything is recorded in `%LOCALAPPDATA%\Passe-Photos\journal`, on the computer only:
 
-- `journal-AAAA-MM.txt` : chaque étape, chaque fichier copié et chaque erreur, un fichier par mois ;
-- `transferts.csv` : une ligne par copie, effacement ou annulation, à ouvrir dans Excel.
+- `journal-YYYY-MM.txt`: every step, copied file and error, one file per month;
+- `transferts.csv`: one line per copy, erase or undo, ready to open in Excel.
 
-Pour ouvrir ce dossier : « Voir le détail » puis « Ouvrir le dossier du journal », ou Ctrl+J à tout moment.
+To open this folder, click "Voir le détail" then "Ouvrir le dossier du journal", or press Ctrl+J at any time.
 
-## Pourquoi les disques durs externes ne sont pas détectés
+## Why external hard drives are not detected
 
-C'est volontaire. Un disque dur externe contient souvent des sauvegardes et des milliers d'images en vrac. Or l'application propose d'effacer les photos de la source après la copie : une erreur sur un tel disque pourrait faire perdre des années de souvenirs. Elle ne cherche donc que les supports que Windows classe comme amovibles, en général les cartes photo et les clés USB.
+This is on purpose. An external hard drive often holds backups and thousands of unsorted images. Since the app offers to erase the photos from the source after copying, a mistake on such a drive could wipe out years of memories. The app therefore only looks for devices that Windows classes as removable, usually camera cards and USB sticks.
 
-## Limites connues
+## Known limits
 
-- Windows ou l'antivirus peut afficher un avertissement au premier lancement, car le .exe n'est pas signé.
+- Windows or your antivirus may show a warning on first launch, because the .exe is not signed.
 
-Les corrections prévues sont dans la [feuille de route](docs/FEUILLE-DE-ROUTE.md).
+Planned fixes are in the [roadmap](docs/FEUILLE-DE-ROUTE.md) (in French).
 
-## Pour les développeurs
+## For developers
 
-Lancer depuis le code, avec Python 3.11 sous Windows 10 ou 11 :
+To run from source, with Python 3.11 on Windows 10 or 11:
 
 ```
 py -3.11 -m pip install -r requirements.txt
 py -3.11 transfert_photos.py
 ```
 
-Publier une version :
+To publish a version:
 
-1. Sur GitHub, ouvrir « Releases », puis « Draft a new release ».
-2. Créer un tag sur `main`, par exemple `v1.0`, puis cliquer sur « Publish release ».
+1. On GitHub, open "Releases", then "Draft a new release".
+2. Create a tag on `main`, such as `v1.0`, then click "Publish release".
 
-GitHub fabrique alors `Passe-Photos.exe` et l'ajoute à la release au bout de quelques minutes. Pour le fabriquer sur son PC, lancer `compiler.bat` : il est créé dans le dossier `dist`.
+GitHub then builds `Passe-Photos.exe` and adds it to the release within a few minutes. To build it on your own PC, run `compiler.bat`: the file is created in the `dist` folder.
 
-## Licence
+## License
 
-© 2026 Abriel. Passe-Photos est un logiciel libre, sous [licence GNU GPL v3](LICENSE). Tout le monde peut l'utiliser, le modifier et le partager. Toute version diffusée, même modifiée, doit rester sous cette licence, avec son code source disponible.
+© 2026 Abriel. Passe-Photos is free software under the [GNU GPL v3](LICENSE). Anyone can use, change and share it. Any version that is distributed, even a modified one, must stay under this license, with its source code available.
 
-Police : [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), sous licence OFL (`ressources/polices/OFL.txt`).
+Font: [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), under the OFL license (`ressources/polices/OFL.txt`).
