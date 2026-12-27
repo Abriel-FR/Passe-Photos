@@ -9,17 +9,14 @@
 
 ## 2. À corriger ensuite : fiabilité
 
-- **Interface modifiée depuis un autre thread.** `_run_transfer` et `_rollback_transfer` appellent `_log` et `messagebox` directement, alors que Tkinter attend ces appels sur le thread principal. Risque de blocage. À faire : passer par `self.after`.
-- **Plusieurs supports branchés.** Le premier est pris d'office, ce n'est signalé que dans le journal. À faire : demander lequel utiliser.
+- **Interface modifiée depuis un autre thread : corrigé en v1.0.**
+- **Plusieurs supports branchés : corrigé en v1.0.** L'utilisateur choisit, et la source reste affichée.
 - **Disques durs externes.** Seuls les lecteurs « amovibles » (type 2) sont cherchés ; un disque USB est en général vu comme fixe par Windows. À décider : les prendre en charge ou non.
 - **Espace disque.** Non vérifié avant la copie.
 
 ## 3. Lisibilité et simplicité
 
-- **Contrastes sous 4,5:1** : texte secondaire sur carte 3,5 ; blanc sur bouton bleu 3,2 ; lignes INFO du journal 2,6.
-- **Textes petits** : titres de section, journal et « Fermer l'application » en 13.
-- **Mots techniques** : « Rollback » apparaît dans le journal.
-- **Message trompeur** : après une annulation, le journal propose de « remettre [les fichiers] sur le support », alors que le bouton efface seulement les copies.
+Refait en v1.0 d’après une maquette : contrastes, taille des textes, mots courants, une étape à la fois.
 
 ## 4. Distribution
 
@@ -28,4 +25,4 @@
 
 ## 5. Idées pour plus tard
 
-Aperçu des photos, détection des doublons, classement par date, historique des transferts, icône dans la zone de notification.
+Aperçu des photos, détection des doublons, classement par date, icône dans la zone de notification.

@@ -1,0 +1,63 @@
+<p align="center"><img src="docs/images/icone.png" width="96" alt="Passe-Photos icon"></p>
+
+<h1 align="center">Passe-Photos</h1>
+
+<p align="center"><a href="README.md">Français</a> | <b>English</b></p>
+
+A Windows app that copies photos and videos from a camera card or USB stick to the computer in a few clicks. It is made for people who are older, have low vision or are not comfortable with computers: large text, strong contrast, one step at a time.
+
+The app itself is in French.
+
+## Download
+
+Get `Passe-Photos.exe` from the [latest release](../../releases/latest) and double-click it. There is nothing to install. It runs on Windows 10 and 11 (64-bit).
+
+## How it works
+
+| 1. Plug in the card or USB stick | 2. Name the folder |
+|---|---|
+| <img src="docs/images/choix.png" width="400" alt="Choosing between two connected cards"> | <img src="docs/images/nom-du-dossier.png" width="400" alt="214 photos found, with a field for the folder name"> |
+| It is detected automatically. If there are several, you choose which one to copy. | For example "Vacances été 2025", then "Copier les photos" (copy the photos). |
+
+| 3. Let it copy | 4. Done |
+|---|---|
+| <img src="docs/images/copie.png" width="400" alt="Copy in progress, with a progress ring"> | <img src="docs/images/fin.png" width="400" alt="Copy finished, with the closing choices"> |
+| The ring fills up around the icon. You can stop at any time. | View the photos, copy more from another card, or close the app. |
+
+- Photos go to `Pictures\Passe-Photos` by default. "Changer" (change) lets you pick another location, which is then remembered.
+- An existing photo is never overwritten: the new one gets a different name.
+- "Effacer de la carte" (erase from the card) and "Annuler la copie" (undo the copy) always ask for confirmation.
+
+## Log
+
+Everything is recorded in `%LOCALAPPDATA%\Passe-Photos\journal`, on the computer only:
+
+- `journal-YYYY-MM.txt`: every step, copied file and error, one file per month;
+- `transferts.csv`: one line per copy, erase or undo, ready to open in Excel.
+
+To open this folder, click "Voir le détail" then "Ouvrir le dossier du journal", or press Ctrl+J at any time.
+
+## Known limits
+
+- External hard drives are not detected.
+- Windows or your antivirus may show a warning on first launch, because the .exe is not signed.
+
+Planned fixes are in the [roadmap](docs/FEUILLE-DE-ROUTE.md) (in French).
+
+## For developers
+
+To run from source, with Python 3.11 on Windows 10 or 11:
+
+```
+py -3.11 -m pip install -r requirements.txt
+py -3.11 transfert_photos.py
+```
+
+To publish a version:
+
+1. On GitHub, open "Releases", then "Draft a new release".
+2. Create a tag on `main`, such as `v1.0`, then click "Publish release".
+
+GitHub then builds `Passe-Photos.exe` and adds it to the release within a few minutes. To build it on your own PC, run `compiler.bat`: the file is created in the `dist` folder.
+
+Font: [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), under the OFL license (`ressources/polices/OFL.txt`).

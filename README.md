@@ -1,40 +1,61 @@
-# Passe-Photos
+<p align="center"><img src="docs/images/icone.png" width="96" alt="Icône de Passe-Photos"></p>
 
-Application Windows qui copie en quelques clics les photos et vidéos d'une carte SD ou d'une clé USB vers l'ordinateur. Elle est pensée pour des personnes âgées, malvoyantes ou peu à l'aise avec l'informatique.
+<h1 align="center">Passe-Photos</h1>
+
+<p align="center"><b>Français</b> | <a href="README.en.md">English</a></p>
+
+Application Windows qui copie en quelques clics les photos et vidéos d'une carte photo ou d'une clé USB vers l'ordinateur. Elle est pensée pour des personnes âgées, malvoyantes ou peu à l'aise avec l'informatique : gros textes, couleurs contrastées, une seule étape à la fois.
+
+## Télécharger
+
+Prendre `Passe-Photos.exe` dans la [dernière version](../../releases/latest), puis double-cliquer dessus. Il n'y a rien à installer. Fonctionne sous Windows 10 et 11 (64 bits).
 
 ## Utilisation
 
-1. Insérer la carte SD ou la clé USB.
-2. Taper un nom de dossier, par exemple « Vacances été 2025 ».
-3. Cliquer sur « Lancer le transfert ».
+| 1. Brancher la carte ou la clé | 2. Nommer le dossier |
+|---|---|
+| <img src="docs/images/choix.png" width="400" alt="Choix entre deux cartes branchées"> | <img src="docs/images/nom-du-dossier.png" width="400" alt="214 photos trouvées, champ pour le nom du dossier"> |
+| Elle est détectée toute seule. S'il y en a plusieurs, on choisit laquelle copier. | Par exemple « Vacances été 2025 », puis « Copier les photos ». |
 
-Le support est détecté automatiquement au lancement du transfert. Les photos sont copiées dans un nouveau dossier, à l'intérieur du dossier de destination. Celui-ci est `Images\Passe-Photos` par défaut. Le bouton « Modifier » permet d'en choisir un autre, qui est ensuite mémorisé.
+| 3. Laisser copier | 4. C'est fini |
+|---|---|
+| <img src="docs/images/copie.png" width="400" alt="Copie en cours, avec un anneau de progression"> | <img src="docs/images/fin.png" width="400" alt="Copie terminée, avec les choix de fin"> |
+| L'anneau se remplit autour de l'icône. On peut arrêter à tout moment. | Voir les photos, en copier d'autres depuis une autre carte, ou fermer. |
 
-À la fin, trois boutons permettent de voir les photos, de les supprimer du support (après confirmation) ou d'annuler le transfert.
+- Les photos vont dans `Images\Passe-Photos` par défaut. « Changer » permet de choisir un autre endroit, qui est ensuite mémorisé.
+- Une photo déjà présente n'est jamais écrasée : la nouvelle reçoit un autre nom.
+- « Effacer de la carte » et « Annuler la copie » demandent toujours une confirmation.
 
-## Lancer depuis le code
+## Journal
 
-Python 3.11 sous Windows 10 ou 11 :
+Tout est noté dans `%LOCALAPPDATA%\Passe-Photos\journal`, sur l'ordinateur seulement :
+
+- `journal-AAAA-MM.txt` : chaque étape, chaque fichier copié et chaque erreur, un fichier par mois ;
+- `transferts.csv` : une ligne par copie, effacement ou annulation, à ouvrir dans Excel.
+
+Pour ouvrir ce dossier : « Voir le détail » puis « Ouvrir le dossier du journal », ou Ctrl+J à tout moment.
+
+## Limites connues
+
+- Les disques durs externes ne sont pas détectés.
+- Windows ou l'antivirus peut afficher un avertissement au premier lancement, car le .exe n'est pas signé.
+
+Les corrections prévues sont dans la [feuille de route](docs/FEUILLE-DE-ROUTE.md).
+
+## Pour les développeurs
+
+Lancer depuis le code, avec Python 3.11 sous Windows 10 ou 11 :
 
 ```
 py -3.11 -m pip install -r requirements.txt
 py -3.11 transfert_photos.py
 ```
 
-## Publier une version
+Publier une version :
 
 1. Sur GitHub, ouvrir « Releases », puis « Draft a new release ».
 2. Créer un tag sur `main`, par exemple `v1.0`, puis cliquer sur « Publish release ».
 
-GitHub fabrique alors `Passe-Photos.exe` et l'ajoute à la release au bout de quelques minutes.
+GitHub fabrique alors `Passe-Photos.exe` et l'ajoute à la release au bout de quelques minutes. Pour le fabriquer sur son PC, lancer `compiler.bat` : il est créé dans le dossier `dist`.
 
-Pour fabriquer le .exe sur son PC, lancer `compiler.bat` : il est créé dans le dossier `dist`.
-
-## Limites connues
-
-- Si plusieurs supports sont branchés, le premier est utilisé.
-- Les disques durs externes ne sont pas détectés.
-
-Les corrections prévues sont dans la [feuille de route](docs/FEUILLE-DE-ROUTE.md).
-
-Icônes des boutons : [Icons8](https://icons8.com).
+Police : [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), sous licence OFL (`ressources/polices/OFL.txt`).
