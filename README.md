@@ -35,9 +35,12 @@ Tout est noté dans `%LOCALAPPDATA%\Passe-Photos\journal`, sur l'ordinateur seul
 
 Pour ouvrir ce dossier : « Voir le détail » puis « Ouvrir le dossier du journal », ou Ctrl+J à tout moment.
 
+## Pourquoi les disques durs externes ne sont pas détectés
+
+C'est volontaire. Un disque dur externe contient souvent des sauvegardes et des milliers d'images en vrac. Or l'application propose d'effacer les photos de la source après la copie : une erreur sur un tel disque pourrait faire perdre des années de souvenirs. Elle ne cherche donc que les supports que Windows classe comme amovibles, en général les cartes photo et les clés USB.
+
 ## Limites connues
 
-- Les disques durs externes ne sont pas détectés.
 - Windows ou l'antivirus peut afficher un avertissement au premier lancement, car le .exe n'est pas signé.
 
 Les corrections prévues sont dans la [feuille de route](docs/FEUILLE-DE-ROUTE.md).
