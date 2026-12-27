@@ -27,8 +27,32 @@ jobs:
       - name: Installer les outils
         run: python -m pip install -r requirements-build.txt
 
+      - name: Reprendre le numéro de la release (tag v1.2.3)
+        if: github.event_name == 'release'
+        shell: python
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          import os, re
+          tag = os.environ["TAG"]
+          if not re.fullmatch(r"v?\d+(\.\d+){0,3}", tag):
+              raise SystemExit(f"Le tag {tag!r} doit ressembler a v1.2.3")
+          with open("transfert_photos.py", encoding="utf-8", newline="") as f:
+              code = f.read()
+          code, n = re.subn(r'(?m)^(APP_VERSION\s*=\s*)"[^"]*"', lambda m: f'{m[1]}"v{tag.lstrip("v")}"', code)
+          assert n == 1
+          with open("transfert_photos.py", "w", encoding="utf-8", newline="") as f:
+              f.write(code)
+
       - name: Fabriquer le .exe
         run: python -m PyInstaller --noconfirm Passe-Photos.spec
+
+      - name: Vérifier la fiche d'identité
+        shell: pwsh
+        run: |
+          $f = (Get-Item dist/Passe-Photos.exe).VersionInfo
+          $f | Format-List CompanyName, FileDescription, FileVersion, ProductName, ProductVersion, LegalCopyright, OriginalFilename
+          if ($f.CompanyName -ne 'Abriel' -or -not $f.ProductVersion) { Write-Error "Fiche d'identité absente."; exit 1 }
 
       - name: Vérifier que le .exe démarre
         shell: pwsh
