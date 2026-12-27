@@ -60,4 +60,8 @@ To publish a version:
 
 GitHub then builds `Passe-Photos.exe` and adds it to the release within a few minutes. To build it on your own PC, run `compiler.bat`: the file is created in the `dist` folder.
 
+## License
+
+© 2026 Abriel. Passe-Photos is free software under the [GNU GPL v3](LICENSE). Anyone can use, change and share it. Any version that is distributed, even a modified one, must stay under this license, with its source code available.
+
 Font: [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), under the OFL license (`ressources/polices/OFL.txt`).

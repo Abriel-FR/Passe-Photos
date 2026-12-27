@@ -2,6 +2,8 @@
 """
 Passe-Photos - Application de transfert de photos depuis support amovible
 Cible : Windows 10/11 64 bits — Utilisateurs âgés / malvoyants
+
+© 2026 Abriel — Logiciel libre sous licence GNU GPL version 3 (voir LICENSE)
 """
 
 import customtkinter as ctk

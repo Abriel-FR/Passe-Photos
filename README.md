@@ -58,4 +58,8 @@ Publier une version :
 
 GitHub fabrique alors `Passe-Photos.exe` et l'ajoute à la release au bout de quelques minutes. Pour le fabriquer sur son PC, lancer `compiler.bat` : il est créé dans le dossier `dist`.
 
+## Licence
+
+© 2026 Abriel. Passe-Photos est un logiciel libre, sous [licence GNU GPL v3](LICENSE). Tout le monde peut l'utiliser, le modifier et le partager. Toute version diffusée, même modifiée, doit rester sous cette licence, avec son code source disponible.
+
 Police : [Atkinson Hyperlegible](https://www.brailleinstitute.org/freefont/), sous licence OFL (`ressources/polices/OFL.txt`).
