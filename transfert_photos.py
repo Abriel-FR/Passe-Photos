@@ -49,7 +49,7 @@ HAUTEUR       = 620
 LARGEUR_TEXTE = 510
 
 APP_TITLE    = "Passe-Photos"
-APP_VERSION  = "v0.7"
+APP_VERSION  = "v1.0"
 CONFIG_FILE  = "config.json"
 DEFAULT_DEST = os.path.join(os.path.expanduser("~"), "Pictures", APP_TITLE)
 

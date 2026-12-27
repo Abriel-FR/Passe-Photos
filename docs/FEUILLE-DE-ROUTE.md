@@ -9,14 +9,14 @@
 
 ## 2. À corriger ensuite : fiabilité
 
-- **Interface modifiée depuis un autre thread : corrigé en v0.7.**
-- **Plusieurs supports branchés : corrigé en v0.7.** L'utilisateur choisit, et la source reste affichée.
+- **Interface modifiée depuis un autre thread : corrigé en v1.0.**
+- **Plusieurs supports branchés : corrigé en v1.0.** L'utilisateur choisit, et la source reste affichée.
 - **Disques durs externes.** Seuls les lecteurs « amovibles » (type 2) sont cherchés ; un disque USB est en général vu comme fixe par Windows. À décider : les prendre en charge ou non.
 - **Espace disque.** Non vérifié avant la copie.
 
 ## 3. Lisibilité et simplicité
 
-Refait en v0.7 d'après la [maquette Figma](https://www.figma.com/design/jNvKFjl5UAW6kzpkPo0uIt) : contrastes, taille des textes, mots courants, une étape à la fois.
+Refait en v1.0 d'après la [maquette Figma](https://www.figma.com/design/jNvKFjl5UAW6kzpkPo0uIt) : contrastes, taille des textes, mots courants, une étape à la fois.
 
 ## 4. Distribution
 
