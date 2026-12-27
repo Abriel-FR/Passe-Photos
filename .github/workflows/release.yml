@@ -1,0 +1,62 @@
+# À chaque release publiée, fabrique Passe-Photos.exe et l'ajoute à la release.
+# Le bouton « Run workflow » (onglet Actions) fait un essai sans release.
+name: Fabriquer le .exe
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+  push:
+    branches: [construction-exe]
+
+permissions:
+  contents: write
+
+jobs:
+  exe:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          architecture: x64
+          cache: pip
+          cache-dependency-path: requirements*.txt
+
+      - name: Installer les outils
+        run: python -m pip install -r requirements-build.txt
+
+      - name: Fabriquer le .exe
+        run: python -m PyInstaller --noconfirm Passe-Photos.spec
+
+      - name: Vérifier que le .exe démarre
+        shell: pwsh
+        run: |
+          Start-Process dist/Passe-Photos.exe
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 2
+            $titres = (Get-Process | Where-Object MainWindowTitle).MainWindowTitle
+            if ($titres -contains 'Passe-Photos') { 'Fenêtre ouverte.'; exit 0 }
+          }
+          "Fenêtres trouvées : $($titres -join ' | ')"
+          Write-Error "Passe-Photos.exe n'a pas ouvert sa fenêtre."
+          exit 1
+
+      - name: Garder le .exe de l'essai
+        if: github.event_name != 'release'
+        uses: actions/upload-artifact@v7
+        with:
+          name: Passe-Photos
+          path: dist/Passe-Photos.exe
+          retention-days: 7
+
+      - name: Ajouter le .exe à la release
+        if: github.event_name == 'release'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload $env:TAG dist/Passe-Photos.exe --clobber --repo $env:GITHUB_REPOSITORY

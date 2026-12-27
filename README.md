@@ -21,9 +21,14 @@ py -3.11 -m pip install -r requirements.txt
 py -3.11 transfert_photos.py
 ```
 
-## Créer le .exe
+## Publier une version
 
-Lancer `compiler.bat`. Le programme est créé dans le dossier `dist`.
+1. Sur GitHub, ouvrir « Releases », puis « Draft a new release ».
+2. Créer un tag sur `main`, par exemple `v1.0`, puis cliquer sur « Publish release ».
+
+GitHub fabrique alors `Passe-Photos.exe` et l'ajoute à la release au bout de quelques minutes.
+
+Pour fabriquer le .exe sur son PC, lancer `compiler.bat` : il est créé dans le dossier `dist`.
 
 ## Limites connues
 

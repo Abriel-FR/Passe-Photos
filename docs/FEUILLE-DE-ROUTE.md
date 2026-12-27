@@ -23,7 +23,7 @@
 
 ## 4. Distribution
 
-- Publier le .exe dans les Releases GitHub.
+- Le .exe est fabriqué par GitHub à chaque release publiée.
 - Faux positifs antivirus possibles sur le .exe.
 
 ## 5. Idées pour plus tard
