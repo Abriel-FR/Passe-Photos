@@ -2,7 +2,6 @@
 """
 Passe-Photos - Application de transfert de photos depuis support amovible
 Cible : Windows 10/11 64 bits — Utilisateurs âgés / malvoyants
-Maquette : https://www.figma.com/design/jNvKFjl5UAW6kzpkPo0uIt
 """
 
 import customtkinter as ctk
@@ -27,7 +26,7 @@ from typing import NamedTuple
 from PIL import Image, ImageDraw
 
 # ──────────────────────────────────────────────
-# Palette (reprise de la maquette Figma)
+# Palette
 # ──────────────────────────────────────────────
 
 C_FOND        = "#1b1733"

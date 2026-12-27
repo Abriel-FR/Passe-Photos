@@ -16,7 +16,7 @@
 
 ## 3. Lisibilité et simplicité
 
-Refait en v1.0 d'après la [maquette Figma](https://www.figma.com/design/jNvKFjl5UAW6kzpkPo0uIt) : contrastes, taille des textes, mots courants, une étape à la fois.
+Refait en v1.0 d’après une maquette : contrastes, taille des textes, mots courants, une étape à la fois.
 
 ## 4. Distribution
 
