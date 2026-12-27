@@ -220,6 +220,32 @@ class Support(NamedTuple):
         return f"{self.label(size=True)}, numéro de série {self.serial or 'inconnu'}"
 
 
+def folder_name(path: Path) -> str:
+    """Nom affiché par Windows : « Bureau » pour Desktop, « Données (D:) » pour D:\\."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class SHFILEINFOW(ctypes.Structure):
+            _fields_ = [("hIcon", wintypes.HANDLE), ("iIcon", ctypes.c_int),
+                        ("dwAttributes", wintypes.DWORD),
+                        ("szDisplayName", wintypes.WCHAR * 260),
+                        ("szTypeName", wintypes.WCHAR * 80)]
+
+        get_info = ctypes.WinDLL("shell32").SHGetFileInfoW
+        get_info.argtypes = [wintypes.LPCWSTR, wintypes.DWORD,
+                             ctypes.POINTER(SHFILEINFOW), wintypes.UINT, wintypes.UINT]
+        get_info.restype = ctypes.c_size_t
+        info = SHFILEINFOW()
+        display_name = 0x200
+        if get_info(str(path), 0, ctypes.byref(info), ctypes.sizeof(info), display_name):
+            return info.szDisplayName
+    except Exception:
+        pass
+    # Dossier pas encore créé : Windows ne sait pas le nommer
+    return path.name or f"Disque {path.drive.rstrip(':')}"
+
+
 def human_size(size: int) -> str:
     go = size / 1e9
     return f"{go:.0f} Go" if go >= 1 else f"{size / 1e6:.0f} Mo"
@@ -857,11 +883,13 @@ class TransfertApp(ctk.CTk):
             self.entry_folder.focus()
 
     def _dest_text(self) -> str:
-        """Deux derniers dossiers du chemin : « Images, Passe-Photos »."""
+        """Fin du chemin, comme dans l'Explorateur : « Images > Passe-Photos »."""
         path = Path(self.cfg["destination"])
-        names = ["Images" if n == "Pictures" else n for n in path.parts[-2:]]
-        text = ", ".join(n.rstrip("\\/") for n in names if n.strip("\\/"))
-        return "Rangées dans\n" + (text if len(text) <= 28 else "…" + text[-27:])
+        text = folder_name(path)
+        if path.parent != path:
+            longer = f"{folder_name(path.parent)} > {text}"
+            text = longer if len(longer) <= 28 else text
+        return "Rangées dans\n" + (text if len(text) <= 28 else text[:27] + "…")
 
     def _change_destination(self):
         current = self.cfg["destination"]
@@ -911,6 +939,14 @@ class TransfertApp(ctk.CTk):
     def _run_transfer(self, source, files, folder_name: str):
         """Fil secondaire : copie les fichiers un par un."""
         start = datetime.now()
+        # Le contenu a pu changer depuis la détection : on relit la carte
+        before, files = files, list_media_files(source.path)
+        if sorted(files) != sorted(before):
+            self._log("Le contenu de la carte a changé depuis sa détection : "
+                      f"{len(before)} fichier(s) avant, {len(files)} maintenant.", "WARN")
+        if not files:
+            self._ui(self._work_done, self._start_over)
+            return
         errors = []
         cancelled = False
         problem = None
