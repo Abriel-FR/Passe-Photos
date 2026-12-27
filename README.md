@@ -27,7 +27,6 @@ Lancer `compiler.bat`. Le programme est créé dans le dossier `dist`.
 
 ## Limites connues
 
-- Réutiliser un nom de dossier existant peut remplacer des photos déjà transférées.
 - Si plusieurs supports sont branchés, le premier est utilisé.
 - Les disques durs externes ne sont pas détectés.
 

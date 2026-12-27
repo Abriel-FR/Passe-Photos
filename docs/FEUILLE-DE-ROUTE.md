@@ -4,7 +4,7 @@
 
 ## 1. À corriger en premier : risque de perte de photos
 
-- **Écrasement possible.** Quand un nom existe déjà, la copie devient `nom_i.ext`, sans vérifier que ce second nom est libre. En réutilisant le même nom de dossier plusieurs fois, une photo déjà transférée peut être remplacée sans avertissement. Logique de nommage reproduite à part : au 3e transfert, la photo du 2e a disparu. À faire : chercher un nom libre en boucle.
+- **Écrasement possible : corrigé le 27/12/2026.** Un nom libre est maintenant cherché en boucle avant chaque copie.
 - **Vérification légère avant suppression.** `verify_copy` ne compare que la taille (son commentaire annonce aussi la date). À faire : comparer le contenu, au moins avant de supprimer les originaux.
 
 ## 2. À corriger ensuite : fiabilité

@@ -187,6 +187,20 @@ def sanitize_folder_name(name: str) -> tuple[bool, str]:
     return True, ""
 
 
+def free_dest_path(folder: str, fname: str) -> str:
+    """
+    Retourne un chemin encore libre dans le dossier, pour ne jamais
+    écraser une photo déjà transférée : photo.jpg, photo_2.jpg, photo_3.jpg...
+    """
+    path = os.path.join(folder, fname)
+    base, ext = os.path.splitext(fname)
+    n = 2
+    while os.path.lexists(path):
+        path = os.path.join(folder, f"{base}_{n}{ext}")
+        n += 1
+    return path
+
+
 def verify_copy(src: str, dst: str) -> bool:
     """
     Vérifie qu'une copie est intègre en comparant
@@ -799,10 +813,7 @@ class TransfertApp(ctk.CTk):
                     break
 
                 fname = os.path.basename(src_file)
-                dest_file = os.path.join(dest, fname)
-                if os.path.exists(dest_file):
-                    base, ext = os.path.splitext(fname)
-                    dest_file = os.path.join(dest, f"{base}_{i}{ext}")
+                dest_file = free_dest_path(dest, fname)
                 try:
                     shutil.copy2(src_file, dest_file)
                     if verify_copy(src_file, dest_file):
