@@ -10,7 +10,7 @@ Application Windows qui copie en quelques clics les photos et vidéos d'une cart
 
 Le nom de la carte ou de la clé utilisée reste affiché à gauche. Les photos sont copiées dans un nouveau dossier, dans `Images\Passe-Photos` par défaut. Le bouton « Changer » permet de choisir un autre endroit, qui est ensuite mémorisé.
 
-À la fin, on peut voir les photos, les effacer de la carte (après confirmation) ou annuler la copie.
+À la fin, on peut voir les photos, en copier d'autres depuis une autre carte, fermer l'application, effacer les photos de la carte (après confirmation) ou annuler la copie.
 
 ## Journal
 

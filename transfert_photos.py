@@ -381,7 +381,7 @@ class TransfertApp(ctk.CTk):
     """
 
     # Écrans que le branchement ou le retrait d'une carte peut remplacer
-    ECRANS_AUTO = {"attente", "recherche", "choix", "trouvee", "vide"}
+    ECRANS_AUTO = {"attente", "recherche", "choix", "trouvee", "vide", "changer"}
     # Écrans d'après copie : on y reste tant que la carte copiée est branchée
     ECRANS_FIN  = {"termine", "confirmation", "efface"}
 
@@ -752,6 +752,21 @@ class TransfertApp(ctk.CTk):
         button.pack(fill="x", pady=(top, 0))
         return button
 
+    def _add_row(self, *buttons, widths=(1, 1), top=14):
+        """Boutons côte à côte : (texte, action, style)."""
+        row = ctk.CTkFrame(self.content, fg_color=C_FOND, corner_radius=0)
+        row.pack(fill="x", pady=(top, 0))
+        for i, (text, command, kind) in enumerate(buttons):
+            row.grid_columnconfigure(i, weight=widths[i], uniform="row")
+            # width=1 : la largeur vient de la grille, pas du texte
+            self._button(row, text, command, kind, width=1).grid(
+                row=0, column=i, sticky="ew", padx=(0 if i == 0 else 14, 0))
+
+    def _add_end_row(self):
+        """Fin d'une copie : recommencer avec une autre carte, ou fermer."""
+        self._add_row(("Copier d’autres photos", self._next_card, "calme"),
+                      ("Fermer", self._quit_app, "calme"), widths=(2, 1), top=22)
+
     # ────────────────────────────────────────────
     # Détection automatique des supports
     # ────────────────────────────────────────────
@@ -779,6 +794,7 @@ class TransfertApp(ctk.CTk):
         elif self._screen in self.ECRANS_FIN and (
                 self._source not in drives or self._result.get("removed")):
             if drives:
+                self._folder_name = ""
                 self._start_over()          # une carte vient d'être branchée
             elif not self._result.get("removed"):
                 self._result["removed"] = True
@@ -1056,9 +1072,24 @@ class TransfertApp(ctk.CTk):
             info = f"Dans le dossier « {self._folder_name} »."
         self._text(info, top=8)
         self._add_button("Voir les photos", self._open_dest_folder)
-        if not r.get("removed"):
-            self._add_button("Effacer les photos de la carte", self._confirm_delete, "effacer")
-        self._add_button("Annuler la copie", self._confirm_rollback, "calme", top=14)
+        self._add_end_row()
+        cancel = ("Annuler la copie", self._confirm_rollback, "effacer")
+        if r.get("removed"):
+            self._add_row(cancel, widths=(1,))
+        else:
+            self._add_row(("Effacer de la carte", self._confirm_delete, "effacer"), cancel)
+
+    def _next_card(self):
+        """Nouvelle copie : la carte peut être déjà changée, ou pas encore."""
+        self._folder_name = ""
+        if any(d != self._source for d in self._drives or ()) or not self._drives:
+            self._start_over()
+            return
+        self._shown_drives = self._drives
+        self._open_screen("changer", "À retirer", state_color=C_SECOND)
+        self._title("Changez de carte\nou de clé")
+        self._text("Retirez celle-ci, puis branchez la suivante.")
+        self._add_button("Garder la même", self._start_over, "calme")
 
     def _open_dest_folder(self):
         if self.dest_folder and os.path.exists(self.dest_folder):
@@ -1143,6 +1174,7 @@ class TransfertApp(ctk.CTk):
             self._text(f"Elles sont sur l’ordinateur, dans le dossier « {self._folder_name} ». "
                        "Vous pouvez retirer la carte.")
         self._add_button("Voir les photos", self._open_dest_folder)
+        self._add_end_row()
 
     def _rollback(self):
         self._show_working("Annulation de la copie")
